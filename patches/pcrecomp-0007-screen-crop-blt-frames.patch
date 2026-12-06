@@ -1,0 +1,109 @@
+diff --git a/runtime/win32hle/ddraw.c b/runtime/win32hle/ddraw.c
+index 4884e2d..8522b2d 100644
+--- a/runtime/win32hle/ddraw.c
++++ b/runtime/win32hle/ddraw.c
+@@ -76,6 +76,15 @@
+ static int g_mode_w = 640, g_mode_h = 480, g_mode_bpp = 16, g_mode_set;
+ static int g_trace = -1;
+ static int trace(void) { if (g_trace < 0) g_trace = getenv("HLE_DDTRACE") != NULL; return g_trace; }
++/* HLE_DDTRACE: each kind of blit (the sizes, the flags) once. */
++static int blt_new(int dw, int dh, int sw, int sh, uint32_t size, uint32_t fl) {
++    static uint32_t seen[128][4];
++    static int n;
++    uint32_t k[4] = { (uint32_t)dw << 16 | (uint32_t)dh, (uint32_t)sw << 16 | (uint32_t)sh, size, fl };
++    for (int i = 0; i < n; i++) if (!memcmp(seen[i], k, sizeof k)) return 0;
++    if (n < 128) memcpy(seen[n++], k, sizeof k);
++    return 1;
++}
+ 
+ typedef struct { uint32_t entries[256]; int refs; } pal_t;   /* PALETTEENTRY: r, g, b, flags */
+ 
+@@ -84,6 +93,7 @@ static uint32_t g_vt_dd, g_vt_dd2, g_vt_dd4, g_vt_surf, g_vt_pal, g_vt_clip;
+ static uint32_t g_dd, g_dd2, g_dd4;                      /* the one DirectDraw object, all three faces */
+ static volatile unsigned g_frame_seq;                    /* bumped when the primary may have changed */
+ static int g_flipping;                                   /* marking the primary for a Flip */
++int hle_dd_blt_flips;                                    /* a Blt of a whole picture to the primary is a frame */
+ int hle_dd_flipping(void) { return g_flipping; }
+ 
+ /* Hooks for Direct3D's renderer (d3d.c, ddraw_int.h): ACCESS before DirectDraw
+@@ -566,10 +576,18 @@ static void sf_Blt(void) {                               /* (this, dstRect, src,
+     if ((fl & DDBLT_KEYSRCOVERRIDE) && fx) keyed = 1, lo = MEM32(fx + 92), hi = MEM32(fx + 96);
+     else if ((fl & DDBLT_KEYSRC) && s->ck_src) keyed = 1, lo = s->ck_lo, hi = s->ck_hi;
+     if (hi < lo) hi = lo;
++    if (trace() && blt_new(d->w, d->h, s->w, s->h, (dr - dl) << 16 | (db - dt), fl))
++        fprintf(stderr, "[ddraw] Blt %dx%d%s %d,%d-%d,%d <- %dx%d%s %d,%d-%d,%d flags %X\n", d->w, d->h, d->primary ? " primary" : "",
++                dl, dt, dr, db, s->w, s->h, s->primary ? " primary" : "", sl, st, sr, sb, fl);
+     if (!(hle_dd_blit_hook && hle_dd_blit_hook(d, dl, dt, dr, db, s, sl, st, sr, sb, keyed, lo, hi))) {
+         TOUCH(d); TOUCH(s);
+         blit(d, dl, dt, dr, db, s, sl, st, sr, sb, keyed, lo, hi);
+     }
++    if (hle_dd_blt_flips && d->primary && !s->primary && sr - sl >= s->w && sb - st >= s->h) {
++        g_flipping = 1;                                  /* shown and paced like a Flip (screen.c) */
++        mark(d);
++        g_flipping = 0;
++    }
+     RET(DD_OK, 6);
+ }
+ static void sf_BltBatch(void) { RET(DDERR_UNSUPPORTED, 4); }
+@@ -581,6 +599,9 @@ static void sf_BltFast(void) {                           /* (this, x, y, src, sr
+     get_rect(A32(4), s, &sl, &st, &sr, &sb);
+     int keyed = (A32(5) & DDBLTFAST_SRCCOLORKEY) && s->ck_src;
+     uint32_t hi = s->ck_hi < s->ck_lo ? s->ck_lo : s->ck_hi;
++    if (trace() && blt_new(d->w, d->h, s->w, s->h, (sr - sl) << 16 | (sb - st), 0x80000000u | A32(5)))
++        fprintf(stderr, "[ddraw] BltFast %dx%d%s at %d,%d <- %dx%d %d,%d-%d,%d trans %X\n", d->w, d->h, d->primary ? " primary" : "",
++                x, y, s->w, s->h, sl, st, sr, sb, A32(5));
+     if (!(hle_dd_blit_hook && hle_dd_blit_hook(d, x, y, x + (sr - sl), y + (sb - st), s, sl, st, sr, sb, keyed, s->ck_lo, hi))) {
+         TOUCH(d); TOUCH(s);
+         blit(d, x, y, x + (sr - sl), y + (sb - st), s, sl, st, sr, sb, keyed, s->ck_lo, hi);
+@@ -675,6 +696,9 @@ static void sf_Lock(void) {                              /* (this, rect, &desc,
+     uint32_t d = A32(2);
+     if (!d) RET(DDERR_INVALIDPARAMS, 5);
+     put_desc(d, s);
++    if (trace() && blt_new(s->w, s->h, -1, -1, A32(1) ? 1 : 0, 0x40000000u | A32(3)))
++        fprintf(stderr, "[ddraw] Lock %dx%d%s%s caps %X flags %X\n", s->w, s->h, s->primary ? " primary" : "",
++                A32(1) ? " (part)" : "", MEM32(d + 104), A32(3));
+     if (A32(1)) {
+         int l = (int)MEM32(A32(1)), t = (int)MEM32(A32(1) + 4);
+         MEM32(d + 36) = hle_va(s->px + (size_t)t * (size_t)s->pitch + (size_t)l * (size_t)(s->bpp / 8));
+diff --git a/runtime/win32hle/screen.c b/runtime/win32hle/screen.c
+index 5dd2cee..ad7a220 100644
+--- a/runtime/win32hle/screen.c
++++ b/runtime/win32hle/screen.c
+@@ -78,6 +78,11 @@ int hle_screen_scale(const char *name) {
+ void hle_screen_bars(int blur) { g_bars = blur != 0; }
+ static int g_fit;                                        /* 0 aspect, 1 stretch, 2 zoom */
+ void hle_screen_fit(int fit) { g_fit = fit; }
++static int g_crop[6];                                    /* full w, h; x, y, w, h */
++void hle_screen_crop(int full_w, int full_h, int x, int y, int w, int h) {
++    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > full_w || y + h > full_h) { g_crop[0] = 0; return; }
++    g_crop[0] = full_w, g_crop[1] = full_h, g_crop[2] = x, g_crop[3] = y, g_crop[4] = w, g_crop[5] = h;
++}
+ static void settings_changed(void) {
+     g_shown_seq = ~0u;
+     if (hle_screen_settings_hook) hle_screen_settings_hook(k_modes[g_mode], g_bars, g_fullscreen);
+@@ -296,6 +301,8 @@ static void present(int flip) {
+     unsigned seq;
+     pal = NULL;
+     if (!hle_dd_frame(&px, &w, &h, &pitch, &bpp, &pal, &seq) && !hle_gdi_window_frame(&px, &w, &h, &pitch, &bpp, &seq)) return;
++    if (g_crop[0] == w && g_crop[1] == h && bpp >= 8)       /* hle_screen_crop: only that part */
++        px += (size_t)g_crop[3] * (size_t)pitch + (size_t)g_crop[2] * (size_t)(bpp / 8), w = g_crop[4], h = g_crop[5];
+     uint32_t now = hle_ticks_ms();
+     g_src_w = w, g_src_h = h;
+     if (!flip && seq == g_shown_seq && now - g_last_present < 250) return;
+diff --git a/runtime/win32hle/win32hle.h b/runtime/win32hle/win32hle.h
+index 0499501..abe800a 100644
+--- a/runtime/win32hle/win32hle.h
++++ b/runtime/win32hle/win32hle.h
+@@ -377,6 +377,12 @@ void hle_screen_bars(int blur);            /* the bars beside the picture: a blu
+  * 1 stretches it over the whole window, 2 zooms it to fill the window (the
+  * edges beyond it are cut off). */
+ void hle_screen_fit(int fit);
++/* Show only part of the game's screen: of a full_w x full_h frame, the w x h at x, y (a game that
++ * draws a small picture in the middle of a bigger mode). Other frame sizes are shown whole. */
++void hle_screen_crop(int full_w, int full_h, int x, int y, int w, int h);
++/* 1: a Blt of a whole surface to the primary is the game's frame, shown and paced as a Flip
++ * (games that draw off screen and copy to a windowed-style primary). */
++extern int hle_dd_blt_flips;
+ extern void (*hle_screen_settings_hook)(const char *scale, int bars, int fullscreen);   /* F11/F12 changed them */
+ void hle_screen_fullscreen(int on);        /* as F11 does, the settings hook told */
+ void hle_screen_confine(int on);           /* hold the mouse in the picture while focused (default on) */
