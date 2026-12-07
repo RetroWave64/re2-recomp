@@ -1,0 +1,36 @@
+diff --git a/runtime/win32hle/gdidc.c b/runtime/win32hle/gdidc.c
+index c7815c2..da4cca4 100644
+--- a/runtime/win32hle/gdidc.c
++++ b/runtime/win32hle/gdidc.c
+@@ -266,7 +266,8 @@ static TTF_Font *ttf_of(font_t *f) {
+      * blocks, in Small Fonts) expects exactly the text colour or not. */
+     int raster = !strcasecmp(f->face, "Small Fonts") || !strcasecmp(f->face, "Terminal") || !strcasecmp(f->face, "Fixedsys");
+     f->crisp = raster || f->quality == 3 || (f->quality != 4 && f->quality != 5 && !gasp_gray(file, em));   /* not ANTIALIASED, CLEARTYPE */
+-    if (!f->ttf) return NULL;
++    static int said;                                     /* a font that does not open: said a few times */
++    if (!f->ttf) { if (said++ < 3) fprintf(stderr, "[gdi] %s for \"%s\" at %d px does not open: %s\n", file, f->face, em, TTF_GetError()); return NULL; }
+     /* Crisp text is hinted fully, as GDI hints it, advances included: what
+      * FreeType does only for monochrome. */
+     TTF_SetFontHinting(f->ttf, f->crisp ? TTF_HINTING_MONO : TTF_HINTING_NORMAL);
+@@ -761,6 +762,21 @@ static uint8_t *text_ink(const font_t *f, TTF_Font *t, const char *buf, int n, i
+ 
+ /* The text at x, y (logical), inside the device rectangle cl..cr, ct..cb. */
+ static void text_out(dc_t *d, int lx, int ly, const char *text, int n, int cl, int ct, int cr, int cb) {
++    static int trace = -1;
++    if (trace < 0) trace = getenv("HLE_GDITRACE") != NULL;
++    if (trace && d && text && n > 0) {                   /* each text, place and colour once (of the last 64) */
++        static char seen[64][96];
++        static int next;
++        char key[96];
++        snprintf(key, sizeof key, "%.*s@%d,%d,%X", n > 60 ? 60 : n, text, lx, ly, d->text);
++        int dup = 0;
++        for (int k = 0; k < 64 && !dup; k++) dup = !strcmp(seen[k], key);
++        if (!dup) {
++            snprintf(seen[next], sizeof seen[0], "%s", key), next = (next + 1) % 64;
++            fprintf(stderr, "[gdi] text \"%.*s\" at %d,%d clip %d,%d-%d,%d colour %06X\n",
++                    n > 60 ? 60 : n, text, lx, ly, cl, ct, cr, cb, d->text);
++        }
++    }
+     if (!d || !d->px || n <= 0 || (d->bpp != 16 && d->bpp != 32)) return;
+     font_t *f = FONT(d->font);
+     TTF_Font *t = ttf_of(f);

@@ -11,7 +11,7 @@
 # Also the launcher icon, from the game's own icon in the GOG install, into build/gameres.
 #
 # Env: DEV_TOOLS (default: dev-tools in your home folder), and to override single tools
-# ANDROID_HOME, NDK, SDL2_SRC, PCRECOMP, PLMPEG; also JOBS, OPT, GAME_DIR
+# ANDROID_HOME, NDK, SDL2_SRC, PCRECOMP, PLMPEG, INDEO5, STB; also JOBS, OPT, GAME_DIR
 # RUNTIME_ONLY=1: only SDL2 and the runtime objects (no game code)
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))
@@ -52,7 +52,7 @@ COMMON="-fPIC -fno-strict-aliasing -fwrapv -w -I$B/sdl2/include -I$B/sdl2/includ
 # The newest runtime source or header: a runtime object older than it is rebuilt (build/pcrecomp is
 # made again when a patch changes, so every file in it is new then; a struct that changed shape in
 # one object but not in the others draws nothing, or worse).
-NEWEST_H=$(ls -t "$HLE"/*.h "$R32"/*.h "$HERE"/runtime/host/*.h 2>/dev/null | head -1)
+NEWEST_H=$(ls -t "$HLE"/*.h "$R32"/*.h "$HERE"/runtime/host/*.h "$HERE"/runtime/compat/*.h "$HERE"/runtime/compat/SDL2/*.h 2>/dev/null | head -1)
 compile() {  # src obj extra-flags [rt: also rebuilt after a runtime header changed]
   [ "$2" -nt "$1" ] && { [ "${4:-}" != rt ] || [ -z "$NEWEST_H" ] || [ "$2" -nt "$NEWEST_H" ]; } && return 0
   $CC $COMMON $3 -c "$1" -o "$2" || { echo "FAILED $1" >&2; return 1; }
@@ -82,6 +82,15 @@ for f in $IV5_SRC; do
   compile "$f" "$o" "-O2 -I$IV5 -I$INDEO5" &
   pids="$pids $!"
 done
+# Fonts for the game's GDI text: runtime/compat/ttf_stb.c answers SDL_ttf's calls on
+# stb_truetype (STB, default dev-tools/stb, not in this repository). Without it no text.
+STB=${STB:-$DEV_TOOLS/stb}
+if [ -f "$STB/stb_truetype.h" ]; then TTF_FLAGS="-DHAVE_STB_TRUETYPE -I$STB"
+else echo "no stb_truetype.h in $STB: the game's GDI text is not drawn" >&2; TTF_FLAGS=""; fi
+o="$B/obj/rt_ttf_stb.o"; RT_OBJS="$RT_OBJS $o"
+rm -f "$o"                                                  # always: STB may have come or gone
+compile "$HERE/runtime/compat/ttf_stb.c" "$o" "-O2 $TTF_FLAGS" &
+pids="$pids $!"
 fail=0
 for p in $pids; do wait "$p" || fail=1; done
 [ $fail = 0 ] || { echo "compile failed" >&2; exit 1; }

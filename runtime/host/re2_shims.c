@@ -4,7 +4,8 @@
  * files) through the Audio Compression Manager: it enumerates drivers, keeps the one
  * whose short name is "MS-ADPCM", asks for a 16-bit PCM format, opens a stream and
  * converts each sound. Only that path is implemented: one driver, MS-ADPCM to
- * 16-bit PCM.
+ * 16-bit PCM, and PCM to PCM (some rooms' streamed sounds are plain PCM: the game
+ * still sends them through a stream), as a copy that widens 8-bit samples.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +17,8 @@
 #define MAX_STREAMS     64
 
 typedef struct {
-    int      used;
+    int      used, pcm;                             /* pcm: a PCM-to-PCM copy */
+    uint16_t in_bits, out_bits;
     uint16_t channels, block_align, samples_per_block, ncoef;
     int16_t  coef[32][2];
 } acm_stream;
@@ -88,9 +90,11 @@ static void a_acmFormatSuggest(void) {
 
 /* acmStreamOpen(phas, had, pwfxSrc, pwfxDst, pwfltr, dwCallback, dwInstance, fdwOpen) */
 static void a_acmStreamOpen(void) {
-    const uint8_t *s = APTR(2);
-    if (!s || rd16(s) != 2) {
-        fprintf(stderr, "[acm] acmStreamOpen: source format %u is not MS-ADPCM\n", s ? rd16(s) : 0);
+    const uint8_t *s = APTR(2), *d = APTR(3);
+    uint16_t tag = s ? rd16(s) : 0;
+    if (tag != 2 && !(tag == 1 && d && rd16(d) == 1)) {
+        fprintf(stderr, "[acm] acmStreamOpen: source format %u, destination %u: not handled\n",
+                tag, d ? rd16(d) : 0);
         RET(512 /* ACMERR_NOTPOSSIBLE */, 8);
     }
     int i;
@@ -99,6 +103,22 @@ static void a_acmStreamOpen(void) {
     acm_stream *st = &g_streams[i];
     memset(st, 0, sizeof *st);
     st->used = 1;
+    if (tag == 1) {                                 /* PCM to PCM */
+        st->pcm = 1;
+        st->channels = rd16(s + 2);
+        st->in_bits = rd16(s + 14);
+        st->out_bits = rd16(d + 14);
+        uint32_t in_rate = MEM32(A32(2) + 4), out_rate = MEM32(A32(3) + 4);
+        if (rd16(d + 2) != st->channels || in_rate != out_rate ||
+            (st->in_bits != 8 && st->in_bits != 16) || (st->out_bits != 8 && st->out_bits != 16))
+            fprintf(stderr, "[acm] PCM stream: %u ch %u Hz %u-bit to %u ch %u Hz %u-bit (only the "
+                    "sample width is converted)\n", st->channels, in_rate, st->in_bits,
+                    rd16(d + 2), out_rate, st->out_bits);
+        if (!st->channels || (st->in_bits != 8 && st->in_bits != 16) ||
+            (st->out_bits != 8 && st->out_bits != 16)) { st->used = 0; RET(512, 8); }
+        if (A32(0)) MEM32(A32(0)) = 0xAC500000u + (uint32_t)i;
+        RET(0, 8);
+    }
     st->channels = rd16(s + 2);
     st->block_align = rd16(s + 12);
     st->samples_per_block = rd16(s + 18);
@@ -134,6 +154,11 @@ static void a_acmStreamSize(void) {
     acm_stream *st = stream_of(A32(0));
     uint32_t in = A32(1), out = A32(2), flags = A32(3);
     if (!st || !out) RET(5 /* MMSYSERR_INVALHANDLE */, 4);
+    if (st->pcm) {
+        uint32_t fi = st->in_bits / 8u * st->channels, fo = st->out_bits / 8u * st->channels;
+        MEM32(out) = (flags & 0xF) == 0 ? in / fi * fo : in / fo * fi;
+        RET(0, 4);
+    }
     uint32_t frame = 2u * st->channels;
     if ((flags & 0xF) == 0)                         /* ACM_STREAMSIZEF_SOURCE */
         MEM32(out) = (in / st->block_align) * st->samples_per_block * frame;
@@ -205,6 +230,23 @@ static void a_acmStreamConvert(void) {
     if (!st || !h) RET(5, 3);
     uint32_t src = MEM32(h + H_SRC), srclen = MEM32(h + H_SRCLEN);
     uint32_t dst = MEM32(h + H_DST), dstlen = MEM32(h + H_DSTLEN);
+    if (st->pcm) {
+        uint32_t bi = st->in_bits / 8u, bo = st->out_bits / 8u;
+        uint32_t n = srclen / bi;                   /* samples */
+        if (n > dstlen / bo) n = dstlen / bo;
+        n -= n % st->channels;
+        const uint8_t *in = (const uint8_t *)hle_ptr(src);
+        uint8_t *o = (uint8_t *)hle_ptr(dst);
+        if (bi == bo) memmove(o, in, (size_t)n * bi);
+        else for (uint32_t k = 0; k < n; k++) {
+            if (bo == 2) wr16(o + 2 * k, (uint16_t)((in[k] - 128) << 8));      /* 8 to 16 */
+            else o[k] = (uint8_t)((rd16(in + 2 * k) >> 8) ^ 0x80);           /* 16 to 8 */
+        }
+        MEM32(h + H_SRCUSED) = n * bi;
+        MEM32(h + H_DSTUSED) = n * bo;
+        MEM32(h + H_STATUS) |= 0x10000u;
+        RET(0, 3);
+    }
     uint32_t frame = 2u * st->channels, block_out = st->samples_per_block * frame;
     uint32_t used_in = 0, used_out = 0;
     int16_t *tmp = malloc(block_out);

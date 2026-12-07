@@ -22,10 +22,13 @@ of the game running are fine in issues.
 - `patches/`: fixes to pcrecomp (0001-0005 from re3-recomp; 0006 adds Direct3D 2; 0007 the
   screen crop and Blt-as-frame pacing; 0008 textures in "video memory"; 0009 drops vertices
   behind the eye; 0010 ExtTextOutA and Android's fonts; 0011 GOG's DLL preload: a
-  section's slack past its VirtualSize, quartz.dll). To make a new one, change files in
-  `build/pcrecomp`, then `git -C build/pcrecomp diff > patches/pcrecomp-NNNN-name.patch`
+  section's slack past its VirtualSize, quartz.dll; 0012 `HLE_GDITRACE`, a log of the text
+  drawn). To make a new one, change files in `build/pcrecomp`, then
+  `git -C build/pcrecomp diff > patches/pcrecomp-NNNN-name.patch`
 - `runtime/host/`: the game's host side: start-up and registry (`re2_main.c`), sound shims, pad,
   movies
+- `runtime/compat/`: what the Android build lacks: `ttf_stb.c` answers SDL_ttf's calls on
+  stb_truetype (`STB`, outside the repository), for the game's GDI text
 - `runtime/indeo5/`: stand-ins for the parts of FFmpeg its Indeo 5 decoder needs (this
   project's own, MIT); the decoder's own files stay outside the repository (`INDEO5`)
 - `android/`: the app: setup and start screens (`setup/`), the game activity

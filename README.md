@@ -9,8 +9,10 @@ everything generated from the user's own game files goes to `gen/`, `out/` and `
 git ignores. Not affiliated with or endorsed by Capcom. Resident Evil is a trademark of Capcom.
 The code here is under the MIT license (LICENSE); it builds on
 [pcrecomp](https://github.com/sp00nznet/pcrecomp) (MIT). The movies are decoded with FFmpeg's
-Indeo 5 decoder (LGPL-2.1), which the build takes from its own folder (below); it is not in
-this repository. You need your own copy of the game.
+Indeo 5 decoder (LGPL-2.1) and the game's text drawn with
+[stb_truetype](https://github.com/nothings/stb) (MIT or public domain), both taken by the
+build from their own folders (below); they are not in this repository. You need your own
+copy of the game.
 
 **Status: early.** See [docs/feasibility.md](docs/feasibility.md) for what the exes use, how
 far it runs and what is left.
@@ -23,6 +25,7 @@ far it runs and what is left.
 - A start screen: Leon or Claire.
 - Setup on the device from your own GOG folder.
 - The movies, with their pictures (Intel Indeo 5).
+- Saving at a typewriter and loading, with the save lists' text.
 - Soft reset: hold Select + Start for 2 s.
 
 Not yet: the bottom-screen tracker.
@@ -71,6 +74,9 @@ code, recompiled from your exes, so it is for your own devices only.
      `indeo5data.h`, `ivi_dsp.c`, `ivi_dsp.h`, `vlc.c`, `vlc.h` and `get_bits.h`
      (or set `INDEO5`). Without them the build still works and the movies keep only
      their sound.
+   - for the text the game draws itself (the save and load lists, some messages),
+     [stb_truetype.h](https://github.com/nothings/stb) (tested: v1.28) in `stb` (or set
+     `STB`). Without it that text is not drawn.
    - a JDK 17 and Gradle 9
    - Python 3; in this folder: `python -m venv .venv` then
      `.venv/Scripts/pip install capstone pefile`

@@ -160,10 +160,37 @@ What works:
   lifted (`ICALL: unresolved VA 0x00512110`, a start-up initialiser the C runtime calls
   through its table): it is a seed now (`tools/lift.py`, `CLAIRE_SEEDS`).
 
+### 2026-12-06 (night): saving and loading
+
+- Loading: Claire's game loads `Claire A_01_Dark Room.RESIDENT2` (a save from the GOG
+  folder) into the Dark Room. Leon's game shows Claire's saves too, and picking one does
+  not load it: the game puts up "This data is Claire's data." (the list of each
+  character's saves is shared, as on the PC).
+- Saving: at the Dark Room's typewriter, with an Ink Ribbon, "Create New" wrote
+  `Claire A_02_Dark Room.RESIDENT2` (2048 bytes) beside the first, which was left as it
+  was; after a restart the new save is first in the load list and loads into the room.
+- The Dark Room plays a sound that is plain PCM through an ACM stream, which the MSACM
+  shim refused ("StreamOpen Error."): `runtime/host/re2_shims.c` now opens PCM-to-PCM
+  streams too, as a copy that widens 8-bit samples.
+- The save and load screens' lists, and messages like "This data is Claire's data.", are
+  GDI text (ExtTextOutA, Times New Roman, onto the back buffer), and none of it shows:
+  the Android build has no SDL_ttf (`runtime/compat/SDL2/SDL_ttf.h` is a stand-in that
+  opens no font), so win32hle draws no text at all. The difficulty menu earlier was the
+  same: its crash was fixed, its text never drawn. `HLE_GDITRACE=1`
+  (`patches/pcrecomp-0012`) logs each text the game draws, with where and in what
+  colour, and a font that does not open now says so.
+- Then the text: `runtime/compat/ttf_stb.c` answers the SDL_ttf calls on stb_truetype
+  (v1.28, MIT or public domain; `dev-tools/stb`, `STB=` to point elsewhere; not in this
+  repository), glyphs made once and kept. The load list ("LOAD", each save in red,
+  "EXIT") and Leon's "This data is Claire's data." now show, in Android's Noto Serif for
+  Times New Roman. `tools/build_android.sh` now also rebuilds the runtime when a header
+  in `runtime/compat` changes.
+
 What does not work yet, or is not checked:
 
-1. Saving and loading: the load screen lists a slot; neither was tried.
-2. Further than the first street: doors, other rooms, the police station, more movies.
+1. Further than the first street and the Dark Room: doors, other rooms, more movies.
+2. The GDI text is not checked against the PC's: Noto Serif at 10 px, without hinting,
+   is a little wider and softer than Windows' Times New Roman.
 3. Later: the bottom-screen tracker, the on-device build, picture size options.
 
 Debugging switches added (`re2.env`): `RE2_MOVIETRACE`, `RE2_CROP=0` (whole 640x480
