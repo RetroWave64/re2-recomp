@@ -3,20 +3,19 @@
  *
  * win32hle's DirectInput has a keyboard and mouse but no joystick, so the pad is
  * turned into key presses. RE2 keeps its key bindings in the registry ("Key Def",
- * 32 virtual keys: GOG's defaults are seeded by re2_main.c): numpad 8/2/4/6 and the
- * arrows move, and V, A, X, C, Ctrl, Z, Enter, Space and Esc are bound. Which
- * binding is which action is still to be pinned down; until then:
+ * 32 virtual keys: GOG's defaults are seeded by re2_main.c). The game's own KEYCONFIG
+ * screen names them: numpad 8/2/4/6 (and the arrows) move, X draws the weapon, C is
+ * action/select, V dash/cancel, Z the status screen, Ctrl the options, A the map; Enter
+ * also picks in menus, Esc skips a movie. Laid out as on the PlayStation:
  *
  *   d-pad / left stick  arrows      move
- *   A                   Ctrl
- *   B                   X
- *   X                   C
- *   Y                   Z
- *   LB, L2              V
- *   RB, R2              A
- *   Start               Enter
- *   Back (Select)       Space
- *   right stick click   Esc
+ *   A                   C           action, fire, pick
+ *   B, X                V           dash, cancel
+ *   Y, LB               A           map
+ *   RB, R2, L2          X           draw (aim) the weapon
+ *   Start               Z           status screen
+ *   Back (Select)       Esc         skip a movie
+ *   right stick click   Ctrl        options
  *
  * RE2_PADMAP in re2.env overrides it: a comma list of up to 16 virtual-key codes
  * (hex, 0 for none) for A B X Y LB RB Back Start LS RS L2 R2 Up Down Left Right.
@@ -39,8 +38,8 @@ static const struct { uint8_t vk, scan; } k_keys[] = {
     { 0x0D, 0x1C }, { 0x1B, 0x01 },                                   /* Enter Esc */
 };
 static uint8_t g_map[B_N] = {
-    [B_A] = 0x11, [B_B] = 0x58, [B_X] = 0x43, [B_Y] = 0x5A, [B_LB] = 0x56, [B_RB] = 0x41,
-    [B_BACK] = 0x20, [B_START] = 0x0D, [B_LS] = 0, [B_RS] = 0x1B, [B_L2] = 0x56, [B_R2] = 0x41,
+    [B_A] = 0x43, [B_B] = 0x56, [B_X] = 0x56, [B_Y] = 0x41, [B_LB] = 0x41, [B_RB] = 0x58,
+    [B_BACK] = 0x1B, [B_START] = 0x5A, [B_LS] = 0, [B_RS] = 0x11, [B_L2] = 0x58, [B_R2] = 0x58,
     [B_UP] = 0x26, [B_DOWN] = 0x28, [B_LEFT] = 0x25, [B_RIGHT] = 0x27,
 };
 

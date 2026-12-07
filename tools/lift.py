@@ -26,7 +26,7 @@ GOG_SIZE_OF_IMAGE = 0x5AB000
 # misses (patches/pcrecomp-0005-lift-seeds.patch adds --seed). Unlifted, a call to one does
 # nothing ("ICALL: unresolved VA" in re2.log).
 LEON_SEEDS = []
-CLAIRE_SEEDS = []
+CLAIRE_SEEDS = [0x512110]   # a startup initialiser, called through the CRT's table from 0x515700
 
 
 def find_bash():

@@ -1,0 +1,105 @@
+diff --git a/runtime/win32hle/gdidc.c b/runtime/win32hle/gdidc.c
+index 8754d54..c7815c2 100644
+--- a/runtime/win32hle/gdidc.c
++++ b/runtime/win32hle/gdidc.c
+@@ -232,6 +232,12 @@ const char *hle_font_file(const char *face, int bold, int italic) {
+         snprintf(path, sizeof path, "%s%s", dirs[i], bold ? "DejaVuSans-Bold.ttf" : "DejaVuSans.ttf");
+         if (access(path, R_OK) == 0) return path;
+     }
++    /* Android: Noto Serif, Droid Sans (Mono) */
++    if (strstr(family, "Serif"))
++        snprintf(path, sizeof path, "/system/fonts/NotoSerif-%s.ttf", bold && italic ? "BoldItalic" : bold ? "Bold" : italic ? "Italic" : "Regular");
++    else
++        snprintf(path, sizeof path, "/system/fonts/%s", strstr(family, "Mono") ? "DroidSansMono.ttf" : bold ? "DroidSans-Bold.ttf" : "DroidSans.ttf");
++    if (access(path, R_OK) == 0) return path;
+     /* macOS has the faces Liberation stands in for */
+     const char *mac = strstr(family, "Serif") ? "Times New Roman" : strstr(family, "Mono") ? "Courier New" : "Arial";
+     snprintf(path, sizeof path, "/System/Library/Fonts/Supplemental/%s%s.ttf", mac,
+@@ -753,25 +759,28 @@ static uint8_t *text_ink(const font_t *f, TTF_Font *t, const char *buf, int n, i
+     return ink;
+ }
+ 
+-static void g_TextOutA(void) {                           /* (hdc, x, y, text, n) */
+-    dc_t *d = DC(A32(0));
+-    int n = (int)A32(4);
+-    if (!d || !d->px || n <= 0 || (d->bpp != 16 && d->bpp != 32)) RET(1, 5);
++/* The text at x, y (logical), inside the device rectangle cl..cr, ct..cb. */
++static void text_out(dc_t *d, int lx, int ly, const char *text, int n, int cl, int ct, int cr, int cb) {
++    if (!d || !d->px || n <= 0 || (d->bpp != 16 && d->bpp != 32)) return;
+     font_t *f = FONT(d->font);
+     TTF_Font *t = ttf_of(f);
+-    if (!t) RET(1, 5);
++    if (!t) return;
+     char buf[1024];
+     if (n >= (int)sizeof buf) n = sizeof buf - 1;
+-    memcpy(buf, APTR(3), (size_t)n), buf[n] = 0;
++    memcpy(buf, text, (size_t)n), buf[n] = 0;
+     int iw, ih;
+     uint8_t *ink = text_ink(f, t, buf, n, &iw, &ih);
+-    if (!ink) RET(1, 5);
++    if (!ink) return;
++    if (cl < 0) cl = 0;
++    if (ct < 0) ct = 0;
++    if (cr > d->w) cr = d->w;
++    if (cb > d->h) cb = d->h;
+     float sx = hscale(f, t);
+     if (sx != 1.0f) {
+         int nw = scaled(iw, sx);
+         ink = ink_scale(ink, iw, ih, nw), iw = nw < 1 ? 1 : nw;
+     }
+-    int x = (int)A32(1) - d->wox + d->vox, y = (int)A32(2) - d->woy + d->voy;
++    int x = lx - d->wox + d->vox, y = ly - d->woy + d->voy;
+     if ((d->align & 6) == 6) x -= iw / 2;                /* TA_CENTER */
+     else if (d->align & 2) x -= iw;                      /* TA_RIGHT */
+     if ((d->align & 24) == 24) y -= TTF_FontAscent(t);   /* TA_BASELINE */
+@@ -779,17 +788,40 @@ static void g_TextOutA(void) {                           /* (hdc, x, y, text, n)
+     uint32_t fg = pack(d, d->text), bg = pack(d, d->bk);
+     for (int j = 0; j < ih; j++) {
+         int py = y + j;
+-        if (py < 0 || py >= d->h) continue;
++        if (py < ct || py >= cb) continue;
+         for (int i = 0; i < iw; i++) {
+             int px = x + i, a = ink[j * iw + i];
+-            if (px < 0 || px >= d->w) continue;
++            if (px < cl || px >= cr) continue;
+             if (d->bkmode == OPAQUE) put(d, px, py, mix(d, bg, fg, a));
+             else if (a) put(d, px, py, mix(d, get(d, px, py), fg, a));
+         }
+     }
+     free(ink);
++}
++static void g_TextOutA(void) {                           /* (hdc, x, y, text, n) */
++    dc_t *d = DC(A32(0));
++    if (d) text_out(d, (int)A32(1), (int)A32(2), (const char *)APTR(3), (int)A32(4), 0, 0, d->w, d->h);
+     RET(1, 5);
+ }
++static void rectfill(dc_t *d, int l, int t, int r, int b, uint32_t cr);
++/* (hdc, x, y, options, &RECT, text, n, dx[]): ETO_OPAQUE fills the rectangle in the
++ * background colour, ETO_CLIPPED keeps the text inside it; dx (spacing) is not followed. */
++static void g_ExtTextOutA(void) {
++    dc_t *d = DC(A32(0));
++    uint32_t opt = A32(3), rc = A32(4);
++    if (!d) RET(1, 8);
++    int cl = 0, ct = 0, cr = d->w, cb = d->h;
++    if (rc) {
++        int l = (int)MEM32(rc), t = (int)MEM32(rc + 4), r = (int)MEM32(rc + 8), b = (int)MEM32(rc + 12);
++        if (opt & 2) rectfill(d, l, t, r, b, d->bk);     /* ETO_OPAQUE */
++        if (opt & 4) {                                   /* ETO_CLIPPED */
++            int ox = d->wox - d->vox, oy = d->woy - d->voy;
++            cl = l - ox, ct = t - oy, cr = r - ox, cb = b - oy;
++        }
++    }
++    if (A32(5) && A32(6)) text_out(d, (int)A32(1), (int)A32(2), (const char *)APTR(5), (int)A32(6), cl, ct, cr, cb);
++    RET(1, 8);
++}
+ 
+ /* ---- drawing ---- */
+ static void rectfill(dc_t *d, int l, int t, int r, int b, uint32_t cr) {
+@@ -908,6 +940,6 @@ const win32hle_shim win32hle_gdidc[] = {
+     { "GetBkMode", g_GetBkMode }, { "SetViewportOrgEx", g_SetViewportOrgEx }, { "SetWindowOrgEx", g_SetWindowOrgEx },
+     { "DPtoLP", g_DPtoLP }, { "SetGraphicsMode", g_SetGraphicsMode }, { "ModifyWorldTransform", g_ModifyWorldTransform },
+     { "GetTextExtentPoint32A", g_GetTextExtentPoint32A }, { "GetTextExtentPointA", g_GetTextExtentPoint32A },
+-    { "GetTextMetricsA", g_GetTextMetricsA }, { "TextOutA", g_TextOutA },
++    { "GetTextMetricsA", g_GetTextMetricsA }, { "TextOutA", g_TextOutA }, { "ExtTextOutA", g_ExtTextOutA },
+     { 0, 0 }
+ };

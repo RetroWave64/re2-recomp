@@ -66,6 +66,22 @@ for f in $(ls "$HLE"/*.c | grep -v _selftest.c) "$HERE"/runtime/host/*.c; do
   compile "$f" "$o" "-O2 -D_GNU_SOURCE" rt &
   pids="$pids $!"
 done
+# The movies' Indeo 5 decoder: FFmpeg's (LGPL-2.1; INDEO5, default dev-tools/ffmpeg-indeo5-n7.1,
+# not in this repository) through runtime/indeo5's stand-ins for the rest of FFmpeg. Without
+# those files, a stand-in that decodes nothing (movies keep their sound).
+INDEO5=${INDEO5:-$DEV_TOOLS/ffmpeg-indeo5-n7.1}
+IV5="$HERE/runtime/indeo5"
+if [ -f "$INDEO5/indeo5.c" ]; then
+  IV5_SRC="$IV5/ffsupport.c $IV5/iv5_glue.c $INDEO5/indeo5.c $INDEO5/ivi.c $INDEO5/ivi_dsp.c $INDEO5/vlc.c"
+else
+  echo "no Indeo 5 decoder in $INDEO5: movies without pictures" >&2
+  IV5_SRC="$IV5/iv5_none.c"
+fi
+for f in $IV5_SRC; do
+  o="$B/obj/iv5_$(basename "$f" .c).o"; RT_OBJS="$RT_OBJS $o"
+  compile "$f" "$o" "-O2 -I$IV5 -I$INDEO5" &
+  pids="$pids $!"
+done
 fail=0
 for p in $pids; do wait "$p" || fail=1; done
 [ $fail = 0 ] || { echo "compile failed" >&2; exit 1; }

@@ -1,0 +1,15 @@
+diff --git a/runtime/win32hle/d3d.c b/runtime/win32hle/d3d.c
+index cfb41f4..55abed0 100644
+--- a/runtime/win32hle/d3d.c
++++ b/runtime/win32hle/d3d.c
+@@ -646,6 +646,10 @@ static int vertex(d3ddev_t *d, const float *mvp, uint32_t fvf, const uint8_t *p,
+     uint32_t off;
+     if ((fvf & 0x00E) == 0x004) {                        /* XYZRHW: screen space already */
+         x = f[0], y = f[1], z = f[2], rhw = f[3], off = 16;
++        /* Behind the eye (games that transform and project themselves let such vertices
++         * through, as RE2 does in its close-ups): hardware draws nothing sensible there and
++         * its depth clipping hides it; here the triangle is dropped. */
++        if (!(rhw > 0)) return 0;
+     } else {
+         float in[4] = { f[0], f[1], f[2], 1 }, c[4];
+         for (int j = 0; j < 4; j++) c[j] = in[0] * mvp[j] + in[1] * mvp[4 + j] + in[2] * mvp[8 + j] + in[3] * mvp[12 + j];

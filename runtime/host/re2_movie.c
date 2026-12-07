@@ -13,11 +13,16 @@
  *
  * The files are AVIs: Intel Indeo Video 5 ('00iv' chunks, 320x160, 15 or 30 fps)
  * and 16-bit PCM sound ('01wb', 22,050 Hz). Here the sound is played (pushed a
- * little ahead of the clock to the runtime's mixer) and the movie keeps its length,
- * but there is no Indeo 5 decoder yet: no picture. (The other branch, an
- * AMMultiMediaStream drawing into a DirectDraw surface, as in RE3, is not taken.)
+ * little ahead of the clock to the runtime's mixer), and each time the game asks
+ * the position the picture is decoded up to it (FFmpeg's Indeo 5 decoder, through
+ * re2_indeo5.h) and shown over the game's screen, as Windows shows the video
+ * window over the game's: given to the presenter through hle_dd_frame_hook, fitted
+ * into the game's 320x240 picture (the middle of the 640x480 primary). (The other
+ * branch, an AMMultiMediaStream drawing into a DirectDraw surface, as in RE3, is
+ * not taken.)
  */
 #include <math.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +30,8 @@
 #include <time.h>
 #include <unistd.h>
 #include "win32hle.h"
+#include "ddraw_int.h"
+#include "re2_indeo5.h"
 
 #define S_OK               0x00000000u
 #define S_FALSE            0x00000001u
@@ -47,6 +54,11 @@ typedef struct movie {
     int w, h, frames;                                    /* video: size, frame count */
     double fps;
     chunk *audio;                                        /* the sound chunks, in order */
+    chunk *video;                                        /* the picture chunks, in order */
+    int nvideo, next_video;                              /* ...how many; the next to decode */
+    re2_iv5 *dec;                                        /* NULL: no decoder (no picture) */
+    uint8_t *vbuf;                                       /* a chunk read from the file */
+    uint32_t vbuf_cap;
     int naudio, rate, channels, block;                   /* PCM: Hz, channels, bytes per frame */
     int has_audio, want_audio;
     int state;                                           /* STREAMSTATE_STOP / RUN */
@@ -79,6 +91,7 @@ static double stream_time(const movie *m) {
     return m->state == STREAMSTATE_RUN ? m->base + (now_s() - m->started) : m->base;
 }
 static double duration(const movie *m) { return m->fps > 0 ? m->frames / m->fps : 0; }
+static double position(movie *m);
 
 /* ---- the AVI: headers, then the chunks of the movi list ---- */
 static uint32_t rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -87,16 +100,19 @@ static void avi_close(movie *m) {
     if (m->f) fclose(m->f);
     m->f = NULL;
     free(m->audio), m->audio = NULL, m->naudio = 0, m->frames = 0;
+    free(m->video), m->video = NULL, m->nvideo = 0, m->next_video = 0;
+    re2_iv5_close(m->dec), m->dec = NULL;
+    free(m->vbuf), m->vbuf = NULL, m->vbuf_cap = 0;
 }
 
 /* Walks the RIFF tree from off to end. Returns 0 on a file it cannot read. */
-static int avi_walk(movie *m, long off, long end, int *cap, int *kind) {
+static int avi_walk(movie *m, long off, long end, int *cap, int *vcap, int *kind) {
     uint8_t h[12];
     while (off + 8 <= end) {
         if (fseek(m->f, off, SEEK_SET) || fread(h, 1, 12, m->f) < 8) return 0;
         uint32_t sz = rd32(h + 4);
         if (!memcmp(h, "LIST", 4) || !memcmp(h, "RIFF", 4)) {
-            if (!avi_walk(m, off + 12, off + 8 + (long)sz, cap, kind)) return 0;
+            if (!avi_walk(m, off + 12, off + 8 + (long)sz, cap, vcap, kind)) return 0;
         } else if (!memcmp(h, "strh", 4)) {                /* a stream: 1 video, 2 sound */
             uint8_t s[56] = { 0 };
             fseek(m->f, off + 8, SEEK_SET);
@@ -113,6 +129,14 @@ static int avi_walk(movie *m, long off, long end, int *cap, int *kind) {
                 m->block = s[12] | s[13] << 8;
         } else if ((h[2] == 'i' && h[3] == 'v') || (h[2] == 'd' && (h[3] == 'c' || h[3] == 'b'))) {
             m->frames++;                                 /* a video frame ('00iv', '00dc', '00db') */
+            if (m->nvideo == *vcap) {
+                int ncap = *vcap ? *vcap * 2 : 256;
+                chunk *v = realloc(m->video, (size_t)ncap * sizeof *v);
+                if (!v) return 0;
+                m->video = v, *vcap = ncap;
+            }
+            m->video[m->nvideo].off = (uint32_t)off + 8, m->video[m->nvideo].size = sz;
+            m->nvideo++;
         } else if (h[2] == 'w' && h[3] == 'b') {
             if (m->naudio == *cap) {
                 int ncap = *cap ? *cap * 2 : 256;
@@ -135,9 +159,9 @@ static int avi_open(movie *m, const char *path) {
     if (!m->f || fread(h, 1, 12, m->f) < 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "AVI ", 4)) return 0;
     fseek(m->f, 0, SEEK_END);
     long end = ftell(m->f);
-    int cap = 0, kind = 0;
+    int cap = 0, vcap = 0, kind = 0;
     m->w = m->h = 0, m->fps = 0, m->has_audio = 0, m->block = 0;
-    if (!avi_walk(m, 12, end, &cap, &kind)) return 0;
+    if (!avi_walk(m, 12, end, &cap, &vcap, &kind)) return 0;
     if (m->fps <= 0) m->fps = 15;
     if (!m->block || !m->rate || !m->channels) m->has_audio = 0;
     return m->w > 0 && m->h > 0;
@@ -180,8 +204,124 @@ static void audio_seek(movie *m, double t) {
     m->next_audio = i, m->audio_t = at;
 }
 
+/* ---- the picture: decoded up to the clock, shown over the game's screen ---- */
+static pthread_mutex_t g_pic_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint16_t *g_pic;                                  /* the latest picture, RGB565 */
+static int g_pic_w, g_pic_h, g_pic_on;
+static int g_win[4];                                     /* the video window the game set: x, y, w, h (0 w: none) */
+static movie *g_pic_owner;                               /* the movie showing it */
+static surf_t *g_primary;                                /* seen by the frame hook */
+static uint8_t *g_comp;                                  /* the primary with the picture over it */
+static size_t g_comp_size;
+
+static inline uint16_t rgb565(int y, int u, int v) {     /* BT.601, full range */
+    int r = y + ((359 * v) >> 8), g = y - ((88 * u + 183 * v) >> 8), b = y + ((454 * u) >> 8);
+    r = r < 0 ? 0 : r > 255 ? 255 : r, g = g < 0 ? 0 : g > 255 ? 255 : g, b = b < 0 ? 0 : b > 255 ? 255 : b;
+    return (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3);
+}
+static void picture_set(movie *m, const uint8_t *pl[3], const int st[3], int w, int h) {
+    pthread_mutex_lock(&g_pic_lock);
+    if (w != g_pic_w || h != g_pic_h || !g_pic) {
+        free(g_pic);
+        g_pic = malloc((size_t)w * (size_t)h * 2);
+        g_pic_w = g_pic ? w : 0, g_pic_h = g_pic ? h : 0;
+    }
+    if (g_pic) {
+        for (int y = 0; y < h; y++) {
+            const uint8_t *py = pl[0] + (size_t)y * st[0], *pu = pl[1] + (size_t)(y >> 2) * st[1], *pv = pl[2] + (size_t)(y >> 2) * st[2];
+            uint16_t *o = g_pic + (size_t)y * w;
+            for (int x = 0; x < w; x++) o[x] = rgb565(py[x], pu[x >> 2] - 128, pv[x >> 2] - 128);
+        }
+        g_pic_on = 1, g_pic_owner = m;
+    }
+    pthread_mutex_unlock(&g_pic_lock);
+    if (g_primary) hle_dd_mark(g_primary);               /* show it, even if the game draws nothing meanwhile */
+}
+static void picture_off(movie *m) {
+    pthread_mutex_lock(&g_pic_lock);
+    int was = g_pic_on && g_pic_owner == m;
+    if (g_pic_owner == m) g_pic_on = 0, g_pic_owner = NULL;
+    pthread_mutex_unlock(&g_pic_lock);
+    if (was && g_primary) hle_dd_mark(g_primary);
+}
+/* The presenter's frame: the primary, and over it the picture. Where: the video window the
+ * game set, in its 640x480 window, which shows the game's 320x240 picture scaled up (GOG's
+ * ddraw.dll): so half that rectangle, in the 320x240 picture in the middle of the primary.
+ * With no window set, the picture fitted into that 320x240. */
+static const uint8_t *frame_hook(surf_t *primary) {
+    g_primary = primary;
+    if (!g_pic_on || primary->bpp != 16) return NULL;
+    pthread_mutex_lock(&g_pic_lock);
+    const uint8_t *out = NULL;
+    size_t size = (size_t)primary->pitch * (size_t)primary->h;
+    if (g_pic_on && g_pic && size) {
+        if (g_comp_size < size) { free(g_comp); g_comp = malloc(size); g_comp_size = g_comp ? size : 0; }
+        if (g_comp) {
+            memcpy(g_comp, primary->px, size);
+            int ax = 0, ay = 0, aw = primary->w, ah = primary->h;
+            if (aw == 640 && ah == 480) ax = 160, ay = 120, aw = 320, ah = 240;
+            int dw = aw, dh = (int)((long)g_pic_h * aw / g_pic_w);
+            if (dh > ah) dh = ah, dw = (int)((long)g_pic_w * ah / g_pic_h);
+            int dx = ax + (aw - dw) / 2, dy = ay + (ah - dh) / 2;
+            if (g_win[2] > 0 && g_win[3] > 0) {          /* window coordinates (640x480) to the picture's */
+                dx = ax + g_win[0] * aw / 640, dy = ay + g_win[1] * ah / 480;
+                dw = g_win[2] * aw / 640, dh = g_win[3] * ah / 480;
+                if (dx < ax) dw -= ax - dx, dx = ax;
+                if (dy < ay) dh -= ay - dy, dy = ay;
+                if (dx + dw > ax + aw) dw = ax + aw - dx;
+                if (dy + dh > ay + ah) dh = ay + ah - dy;
+                if (dw <= 0 || dh <= 0) dw = dh = 0;
+            }
+            for (int y = 0; y < dh; y++) {
+                const uint16_t *src = g_pic + (size_t)(y * g_pic_h / dh) * g_pic_w;
+                uint16_t *d = (uint16_t *)(g_comp + (size_t)(dy + y) * primary->pitch) + dx;
+                if (dw == g_pic_w) memcpy(d, src, (size_t)dw * 2);
+                else for (int x = 0; x < dw; x++) d[x] = src[x * g_pic_w / dw];
+            }
+            out = g_comp;
+        }
+    }
+    pthread_mutex_unlock(&g_pic_lock);
+    return out;
+}
+/* Decode up to the frame due at the clock (each one: they build on each other). */
+static void video_fill(movie *m) {
+    if (!m->f || !m->nvideo || m->w <= 0) return;
+    if (!m->dec) {
+        static int none;
+        m->dec = re2_iv5_open(m->w, m->h);
+        if (!m->dec) { if (!none++) fprintf(stderr, "[movie] no Indeo 5 decoder: no picture\n"); return; }
+        m->next_video = 0;
+    }
+    int due = (int)(position(m) * m->fps);
+    if (due >= m->nvideo) due = m->nvideo - 1;
+    const uint8_t *pl[3] = { 0 };
+    int st[3], w = 0, h = 0, got = 0, steps = 0;
+    while (m->next_video <= due && steps++ < 600) {
+        chunk c = m->video[m->next_video++];
+        if (c.size > m->vbuf_cap) {
+            free(m->vbuf);
+            m->vbuf = malloc(c.size);
+            m->vbuf_cap = m->vbuf ? c.size : 0;
+            if (!m->vbuf) return;
+        }
+        fseek(m->f, (long)c.off, SEEK_SET);
+        int n = (int)fread(m->vbuf, 1, c.size, m->f);
+        int r = re2_iv5_decode(m->dec, m->vbuf, n, pl, st, &w, &h);
+        if (r > 0) got = 1;
+        else if (r < 0) { static int errs; if (errs++ < 5) fprintf(stderr, "[movie] frame %d: not decoded\n", m->next_video - 1); }
+    }
+    if (got) picture_set(m, pl, st, w, h);
+}
+/* A jump back: the frames are decoded again from the first (they are small and quick). */
+static void video_seek(movie *m, double t) {
+    int due = (int)(t * m->fps);
+    if (due < m->next_video) { re2_iv5_close(m->dec), m->dec = NULL, m->next_video = 0; }
+}
+
 static void movie_close(movie *m) {
     if (!m) return;
+    picture_off(m);
     audio_flush(m);
     avi_close(m);
 }
@@ -288,7 +428,7 @@ static void gb_RenderFile(void) {                        /* (this, wide name, pl
     }
     m->state = 0, m->base = 0;
     audio_seek(m, 0);
-    fprintf(stderr, "[movie] %s: %dx%d, %.2f fps, %d frames (%.1f s), %s; no Indeo 5 decoder: no picture\n",
+    fprintf(stderr, "[movie] %s: %dx%d, %.2f fps, %d frames (%.1f s), %s\n",
             guest, m->w, m->h, m->fps, m->frames, duration(m), m->has_audio ? "sound" : "no sound");
     RET(S_OK, 3);
 }
@@ -320,7 +460,11 @@ static void clock_halt(movie *m, int state) {
 }
 static void mc_Run(void) { movie *m = M(A32(0)); if (m) { clock_run(m); TRACE("[movie] run at %.2f s\n", m->base); } RET(S_OK, 1); }
 static void mc_Pause(void) { movie *m = M(A32(0)); if (m) clock_halt(m, 2); RET(S_OK, 1); }
-static void mc_Stop(void) { movie *m = M(A32(0)); if (m) { clock_halt(m, 0); TRACE("[movie] stop at %.2f s\n", m->base); } RET(S_OK, 1); }
+static void mc_Stop(void) {
+    movie *m = M(A32(0));
+    if (m) { clock_halt(m, 0); picture_off(m); TRACE("[movie] stop at %.2f s\n", m->base); }
+    RET(S_OK, 1);
+}
 static void mc_GetState(void) {                          /* (this, timeout, &state): 0 stopped, 1 paused, 2 running */
     movie *m = M(A32(0));
     if (A32(2)) MEM32(A32(2)) = !m ? 0 : m->state == STREAMSTATE_RUN ? 2 : m->state ? 1 : 0;
@@ -351,6 +495,7 @@ static void mp_put_CurrentPosition(void) {               /* (this, double) */
         int run = m->state == STREAMSTATE_RUN;
         audio_flush(m);
         audio_seek(m, t);
+        video_seek(m, t);
         m->base = t, m->started = now_s();
         if (run) audio_fill(m);
         TRACE("[movie] position %.2f s\n", t);
@@ -359,7 +504,7 @@ static void mp_put_CurrentPosition(void) {               /* (this, double) */
 }
 static void mp_get_CurrentPosition(void) {
     movie *m = M(A32(0));
-    if (m) audio_fill(m);
+    if (m) audio_fill(m), video_fill(m);
     put_double(A32(1), m ? position(m) : 0);
     RET(S_OK, 2);
 }
@@ -380,6 +525,13 @@ static const win32hle_shim k_mp[] = {
 /* ---- IVideoWindow: the picture would go in a child of the game's window; there is
  * none to show, so every setting is taken and none matters. Methods 7-36 each take
  * one argument (a value, or where to put one). ---- */
+static void vw_SetWindowPosition(void) {                 /* (this, left, top, width, height) */
+    TRACE("[movie] window at %d,%d %dx%d\n", (int)A32(1), (int)A32(2), (int)A32(3), (int)A32(4));
+    pthread_mutex_lock(&g_pic_lock);
+    for (int i = 0; i < 4; i++) g_win[i] = (int)A32(i + 1);
+    pthread_mutex_unlock(&g_pic_lock);
+    RET(S_OK, 5);
+}
 static void vw_GetWindowPosition(void) {
     for (int i = 1; i <= 4; i++) if (A32(i)) MEM32(A32(i)) = 0;
     RET(S_OK, 5);
@@ -402,7 +554,7 @@ static const win32hle_shim k_vw[] = {
     { "re2window::get_BorderColor", get0 }, { "re2window::put_BorderColor", ok1 },
     { "re2window::get_FullScreenMode", get0 }, { "re2window::put_FullScreenMode", ok1 },
     { "re2window::SetWindowForeground", ok1 }, { "re2window::NotifyOwnerMessage", ok4 },
-    { "re2window::SetWindowPosition", ok4 }, { "re2window::GetWindowPosition", vw_GetWindowPosition },
+    { "re2window::SetWindowPosition", vw_SetWindowPosition }, { "re2window::GetWindowPosition", vw_GetWindowPosition },
     { "re2window::GetMinIdealImageSize", ok2 }, { "re2window::GetMaxIdealImageSize", ok2 },
     { "re2window::GetRestorePosition", vw_GetWindowPosition }, { "re2window::HideCursor", ok1 },
     { "re2window::IsCursorHidden", get0 }, { NULL, NULL },
@@ -448,6 +600,7 @@ void re2_movie_init(void) {
     static const uint8_t CLSID_FilterGraph[16] = { 0xB3, 0xEB, 0x36, 0xE4, 0x4F, 0x52, 0xCE, 0x11,
                                                    0x9F, 0x53, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70 };
     g_trace = getenv("RE2_MOVIETRACE") != NULL;
+    hle_dd_frame_hook = frame_hook;
     g_vt[I_GRAPH] = hle_com_vtable(k_gb);
     g_vt[I_CONTROL] = hle_com_vtable(k_mc);
     g_vt[I_POSITION] = hle_com_vtable(k_mp);

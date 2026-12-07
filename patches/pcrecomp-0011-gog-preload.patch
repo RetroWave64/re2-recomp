@@ -1,0 +1,28 @@
+diff --git a/runtime/win32hle/module.c b/runtime/win32hle/module.c
+index 8baf43e..3becc33 100644
+--- a/runtime/win32hle/module.c
++++ b/runtime/win32hle/module.c
+@@ -39,6 +39,7 @@ static const char *const g_system[] = {
+     "kernel32", "user32", "gdi32", "advapi32", "shell32", "ole32", "oleaut32", "winmm",
+     "wsock32", "ws2_32", "ddraw", "dsound", "dinput", "version", "comctl32", "comdlg32",
+     "ntdll", "msvcrt", "imm32", "mpr", "rpcrt4", "uuid", "dplayx", "d3dim",
++    "quartz",                                            /* DirectShow: its objects come through CoCreateInstance */
+ };
+ 
+ static void base_of(const char *path, char *out, size_t n) {
+diff --git a/runtime/win32hle/pe_loader.c b/runtime/win32hle/pe_loader.c
+index e94ab18..e285528 100644
+--- a/runtime/win32hle/pe_loader.c
++++ b/runtime/win32hle/pe_loader.c
+@@ -84,7 +84,10 @@ static int pe_map_at(const char *path, pe_image *img, int anywhere) {
+     memcpy(hle_ptr(base), file, opt->SizeOfHeaders);
+     pe_section_header *sec = (pe_section_header *)((uint8_t *)&nt->OptionalHeader + nt->FileHeader.SizeOfOptionalHeader);
+     for (int i = 0; i < nt->FileHeader.NumberOfSections; i++) {
+-        uint32_t copy = sec[i].SizeOfRawData < sec[i].VirtualSize ? sec[i].SizeOfRawData : sec[i].VirtualSize;
++        /* Windows maps whole pages from the file: raw data past VirtualSize, up to the end of
++         * its last page, is there too (GOG's RE2 keeps two DLL names in .rdata's slack). */
++        uint32_t span = (sec[i].VirtualSize + 0xFFFu) & ~0xFFFu;
++        uint32_t copy = sec[i].SizeOfRawData < span ? sec[i].SizeOfRawData : span;
+         if (copy && (size_t)sec[i].PointerToRawData + copy <= flen)
+             memcpy(hle_ptr(base + sec[i].VirtualAddress), file + sec[i].PointerToRawData, copy);
+     }

@@ -97,7 +97,7 @@ What works:
 - The intro movie (`pl0/zmovie/titlele.bin`) plays with its sound and its length: the game
   drives a DirectShow filter graph (IGraphBuilder::RenderFile, IVideoWindow, IMediaControl,
   IMediaPosition), answered in `runtime/host/re2_movie.c`, which reads the AVI and plays the
-  PCM. No picture yet (Indeo 5).
+  PCM. Pictures came later the same day (below).
 - The attract-mode demo: Leon in the police station's statue room, 3D models textured and
   lit, full screen.
 - Display: GOG's exe fixes `Display Mode` at 1 (two `nop`s at 0x4DFC9E and 0x4DFCDB): a
@@ -109,28 +109,62 @@ What works:
   `patches/pcrecomp-0007`). Classic REbirth's options confirm the original timer is the
   trouble ("fluctuating and inconsistent internal timer").
 
-What does not work yet:
+- 2D pictures and room backgrounds (the warning, the title menu, the rooms behind the 3D):
+  the game creates its textures with `DDSCAPS_TEXTURE | DDSCAPS_ALLOCONLOAD` and no memory
+  flag, and its sprite drawer (Direct3D::TransSprPoly, 0x40FC10) refuses a texture that is
+  not in video memory ("this version not support to transfer on the texture not put on
+  VRAM"). win32hle marked every surface system memory; a texture that names neither is now
+  video memory, as on a HAL card (`patches/pcrecomp-0008`). Found by printing the game's own
+  debug messages: its print function 0x4124E0 is a bare `ret` in the release build (shared
+  with other empty functions), so a temporary hook in the lifted stub that prints its format
+  string (only for addresses in .rdata, 0x51E000-0x530000) shows Marni's errors.
 
-1. **2D pictures and backgrounds.** The warning screen, the title and the rooms' background
-   pictures never reach the screen: the screen is white and grey on the warning and title,
-   and black behind the 3D in rooms (and, with no background repainting each frame, earlier
-   frames stay: Leon leaves trails). Not the ADT decompressor: the decoded warning picture
-   is correct in memory (`gwarning.adt` loaded by 0x4C3500 into 0x8C7E80, 256-wide pages,
-   PS1 BGR555). The step after is the trouble: 0x4FBAE0 takes that buffer, and the game
-   writes the 320x240 render target through Lock (its wrapper at 0x411B70); what it writes
-   is wrong. Next: follow 0x4FBAE0 and the writer of the render target, and compare against
-   the pixel format the game believes it has (it has 555 and 565 paths, 0x412800-0x412C00).
-2. **Movie pictures**: an Indeo 5 decoder. FFmpeg's (`indeo5.c`, `ivi.c`, `ivi_dsp.c`,
-   `get_bits.h`, `vlc.c`, LGPL-2.1) is the one Windows users get through K-Lite's LAV Filters
-   and the one Classic REbirth carries; the files of FFmpeg n7.1 are in
-   `dev-tools/ffmpeg-indeo5-n7.1` (not in this repository). They need a small compat layer
-   (AVCodecContext, AVFrame, av_malloc, the VLC builder) and the picture drawn where the
-   game's IVideoWindow is (the middle of the 320x240 picture), over the primary.
-3. The title screen, a new game and walking: blocked on 1 (the game is running, but
-   nothing to see); then the pad mapping (`Key Def`: which of the 32 slots does what).
-4. `LoadLibraryA("")` twice at start-up (harmless so far).
-5. Claire (`ClaireU.exe`): lifted and built, not run yet.
-6. Later: the bottom-screen tracker, the on-device build, picture size options.
+- Close-ups (examining the statue): the game projects its vertices itself and lets through
+  some behind the eye (rhw < 0), which a card's depth clipping hides; the rasteriser drew
+  them as a wall of texture over the picture. They are dropped now (`patches/pcrecomp-0009`).
+- Movie pictures: FFmpeg's Indeo 5 decoder (`indeo5.c`, `ivi.c`, `ivi_dsp.c`, `vlc.c`,
+  `get_bits.h` of n7.1, LGPL-2.1; the one Windows users get through LAV Filters), built from
+  `dev-tools/ffmpeg-indeo5-n7.1` (`INDEO5=` to point elsewhere; not in this repository)
+  through `runtime/indeo5`, this project's stand-ins for the rest of FFmpeg. Without those
+  files the build links `iv5_none.c` and movies keep only their sound. `re2_movie.c` decodes
+  up to the position the game asks for (it polls IMediaPosition every frame) and draws the
+  picture through a presenter hook (`hle_dd_frame_hook`) at the window the game set with
+  IVideoWindow::SetWindowPosition (0,57 640x320 in its 640x480 window, so half that in the
+  320x240 picture). On the PC, all 427 frames of `titlele.bin` decode in 0.09 s.
+
+### 2026-12-06 (evening): a new game, the pad, Claire
+
+- The title menu, Original mode, the difficulty menu: a new game starts. Picking the
+  difficulty crashed at first: the game draws text with GDI (`ExtTextOutA`, Times New Roman,
+  onto a surface's DC), which win32hle lacked, and Android has no Liberation fonts. Both added
+  (`patches/pcrecomp-0010`: ExtTextOutA with ETO_OPAQUE and ETO_CLIPPED; Android's Noto
+  Serif and Droid Sans as the stand-in faces).
+- The opening movie (`opn1stl.bin`, 320x160 at 30 fps, 2 min 19 s) plays with its picture,
+  and Esc skips it into the game.
+- Gameplay in the burning street: Leon walks, turns, runs, draws the gun and hits a zombie;
+  the map, the status screen (items, condition), the option menu and the death scene work,
+  and a death goes back to the title.
+- The pad: the game's own KEYCONFIG screen names the bindings: numpad 8/2/4/6 (and the
+  arrows) move, X draws the weapon, C is action/select, V dash/cancel, Z status, Ctrl
+  options, A map; Enter also picks in menus and Esc skips a movie. `runtime/host/re2_pad.c`
+  now lays them out as on the PlayStation: A action, B and X dash/cancel, RB/R2/L2 aim,
+  Start status, Y and LB map, Back skips a movie (Esc), the right stick click options.
+  `RE2_PADMAP` still overrides it.
+- `LoadLibraryA("")` was GOG's preload of `dinput.dll` and `quartz.dll` (0x43A865, reached
+  by a jump GOG put at 0x50F316): the names sit in `.rdata`'s slack, past its VirtualSize
+  (0x3AD4) but on its last page, which Windows maps from the file. The PE loader copied only
+  VirtualSize bytes; it now copies to the end of the last page, and `quartz.dll` is one of
+  the system DLLs the runtime answers for (`patches/pcrecomp-0011`).
+- Claire (`ClaireU.exe`): her title movie, attract demo, a new game, her opening movie
+  (`opn1stc.bin`, 15 fps) and gameplay in the street, running. One indirect call was not
+  lifted (`ICALL: unresolved VA 0x00512110`, a start-up initialiser the C runtime calls
+  through its table): it is a seed now (`tools/lift.py`, `CLAIRE_SEEDS`).
+
+What does not work yet, or is not checked:
+
+1. Saving and loading: the load screen lists a slot; neither was tried.
+2. Further than the first street: doors, other rooms, the police station, more movies.
+3. Later: the bottom-screen tracker, the on-device build, picture size options.
 
 Debugging switches added (`re2.env`): `RE2_MOVIETRACE`, `RE2_CROP=0` (whole 640x480
 screen), `RE2_DUMP_SEC=every` (surfaces every 2 s), `RE2_MEMDUMP=<va>,<bytes>` (guest memory

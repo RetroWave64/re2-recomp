@@ -20,11 +20,14 @@ of the game running are fine in issues.
   its top
 - `tools/pcrecomp.sh`: this project's own patched copy of pcrecomp (`build/pcrecomp`)
 - `patches/`: fixes to pcrecomp (0001-0005 from re3-recomp; 0006 adds Direct3D 2; 0007 the
-  screen crop and Blt-as-frame pacing). To make a new
-  one, change files in `build/pcrecomp`, then
-  `git -C build/pcrecomp diff > patches/pcrecomp-NNNN-name.patch`
+  screen crop and Blt-as-frame pacing; 0008 textures in "video memory"; 0009 drops vertices
+  behind the eye; 0010 ExtTextOutA and Android's fonts; 0011 GOG's DLL preload: a
+  section's slack past its VirtualSize, quartz.dll). To make a new one, change files in
+  `build/pcrecomp`, then `git -C build/pcrecomp diff > patches/pcrecomp-NNNN-name.patch`
 - `runtime/host/`: the game's host side: start-up and registry (`re2_main.c`), sound shims, pad,
   movies
+- `runtime/indeo5/`: stand-ins for the parts of FFmpeg its Indeo 5 decoder needs (this
+  project's own, MIT); the decoder's own files stay outside the repository (`INDEO5`)
 - `android/`: the app: setup and start screens (`setup/`), the game activity
 - `tools/build_android.sh`, `tools/run_thor.sh`
 
