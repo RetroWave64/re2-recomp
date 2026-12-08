@@ -598,7 +598,8 @@ final class HudView extends View {
             x = tmp.right + 2.5f * u;
             text.setColor(DIM);
         }
-        String room = s == null ? "—" : "Room " + s.roomId();
+        String name = s == null || gameMap == null ? null : gameMap.roomName(s.roomId());
+        String room = s == null ? "—" : name != null ? name : "Room " + s.roomId();
         fitText(room, plate.right - 2.5f * u - x, plate.height() * (title != null ? 0.32f : 0.42f));
         c.drawText(room, x, plate.centerY() + text.getTextSize() * 0.35f, text);
 
@@ -693,19 +694,14 @@ final class HudView extends View {
     }
 
     // ---------------------------------------------------------------- inventory
-    // The slots as the game holds them, then the character's own item (Leon's lighter, Claire's
-    // lockpick): the item's picture, its count where the game keeps one, the equipped weapon
-    // outlined.
+    // The slots as the game holds them (8, or 10 with the side pack): the item's picture, its
+    // count where the game keeps one, the equipped weapon outlined. The character's own item
+    // (Leon's lighter, Claire's lockpick) isn't shown: it never leaves them.
 
-    /** The slots, and the character's own item after them when there is one. */
+    /** The slots the player has. */
     private int[][] shownSlots() {
         GameState s = state;
-        if (s == null) return new int[0][];
-        if (s.special[0] == 0) return s.slots;
-        int[][] all = new int[s.slots.length + 1][];
-        System.arraycopy(s.slots, 0, all, 0, s.slots.length);
-        all[s.slots.length] = s.special;
-        return all;
+        return s == null ? new int[0][] : s.slots;
     }
 
     private void drawInventory(Canvas c, RectF area, float u) {

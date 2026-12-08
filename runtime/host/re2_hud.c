@@ -119,7 +119,10 @@ static int hex(char *out, int cap, uint32_t va, int n) {
     return k;
 }
 
-/* One JSON object, or {"game":false} before the exe is mapped. */
+static int slot_count(void);
+
+/* One JSON object, or {"game":false} before the exe is mapped. Only the slots the player has
+ * are sent: 8, or 10 once the side pack is used. */
 static int snapshot(char *out, int cap) {
     if (!g_re2_booted) return snprintf(out, cap, "{\"game\":false}");
     int16_t stage, room, facing, hp, hpmax, poison;
@@ -142,7 +145,7 @@ static int snapshot(char *out, int cap) {
         "\"gflags\":%u,\"pflags\":%u,\"special\":[%d,%d],\"slots\":[",
         stage, room, g_map, g_entry, x, z, facing, hp, hpmax, poison, eslot, equip,
         act < 0 ? -1 : act >> 4, act < 0 ? 0 : act & 15, gflags, pflags, special[0], special[1]);
-    for (int i = 0; i < N_SLOTS && n < cap; i++)
+    for (int i = 0, ns = slot_count(); i < ns && n < cap; i++)
         n += snprintf(out + n, cap - n, "%s[%d,%d]", i ? "," : "", slots[i * 4], slots[i * 4 + 1]);
     if (n < cap) n += snprintf(out + n, cap - n, "],\"visited\":\"");
     if (n < cap) n += hex(out + n, cap - n, A_VISITED, 20);

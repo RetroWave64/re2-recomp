@@ -237,6 +237,12 @@ What does not work yet, or is not checked:
   array at stage + 0x218 is clear (the door handler 0x4ECEC0). Each is snapped to the map's
   own door mark, the walls pictures' pixels of colour 0x211 (olive; 0x1A1 green are stairs).
   maps.json version 2 gives each floor's room ids, from the game's own map_fn and entry_fn.
+- Room names: the exe names only the save rooms (plain strings at 0x5385B8, for the save
+  list). The rest come from evilresource.com's map pages (an image map of named areas per
+  floor picture, read in a browser), fitted onto the game's floors by tools/room_names.py
+  using each room's floor-picture pixels (scale and offset searched per floor); most rooms
+  land 0.8-1.0 inside one area. Floors 42 and 43 (rooms 506, 507, 509) match no picture.
+  names.json stays local, in the Thor's tracker/ folder.
 - Items, from the status screen's item page (0x4FE440):
   - slots stage + 0x220, 4 bytes {item, count, width (1, 2: the halves of a two-slot item),
     -}; their number in the low byte of stage - 0x170; the equipped slot 0x69C5E8 (0x80 none)
@@ -266,7 +272,8 @@ Checked on the Thor with Claire (A_03, not saved): the doors sit on the map's do
 handgun reloaded from its ammo (5 + 34 -> 13 + 26), the spray healed 120/200 to 200 and the
 slots closed up, a key moved to an empty slot, sort ordered the slots, all as the game's own
 status screen then showed them; actions are refused while the status screen is up; quick turn
-turned Claire round. Not checked yet: equipping (one weapon only), herbs and grenade rounds,
+turned Claire round; two green herbs (written into empty slots for the test) mixed from the
+tracker. Not checked yet: equipping, grenade rounds,
 two-slot items, Leon (no Leon save yet). The on-device build made both exes on the Thor
 (about 3 minutes each) and its Leon ran to the title movie.
 
