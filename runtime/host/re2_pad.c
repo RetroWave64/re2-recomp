@@ -17,6 +17,12 @@
  *   Back (Select)       Esc         skip a movie
  *   right stick click   Ctrl        options
  *
+ * Quick turn, as RE3 has it: back and dash together (the d-pad or stick down, then B or X)
+ * turn the player round in a quarter of a second. RE2 has no such move, so the pad does it:
+ * while the player is free (re2_hud.c), its facing is turned 180 degrees over QT_MS, with the
+ * turn key held for the game's turning step, and back and dash kept from the game until back
+ * is let go (so the player doesn't walk off backwards). RE2_QUICKTURN=0 in re2.env turns it off.
+ *
  * RE2_PADMAP in re2.env overrides it: a comma list of up to 16 virtual-key codes
  * (hex, 0 for none) for A B X Y LB RB Back Start LS RS L2 R2 Up Down Left Right.
  * Buttons that press the same key are OR-ed together. RE2_PADTRACE=1 logs them.
@@ -26,6 +32,7 @@
 #include <string.h>
 #include <SDL2/SDL.h>
 #include "win32hle.h"
+#include "recomp_types.h"
 
 enum { B_A, B_B, B_X, B_Y, B_LB, B_RB, B_BACK, B_START, B_LS, B_RS, B_L2, B_R2, B_UP, B_DOWN, B_LEFT, B_RIGHT, B_N };
 
@@ -72,7 +79,60 @@ static void open_pads(void) {
 }
 
 
+void re2_hud_poll(void);                               /* re2_hud.c */
+uint32_t re2_hud_facing(void);
+int re2_hud_player_free(void);
+int re2_hud_player_held(void);
+void re2_hud_why(char *out, int cap);
+
+#define QT_MS 260
+static int g_quickturn = 1;
+
+/* The quick turn (above), on the keys the pad wants down this frame. */
+static void quick_turn(uint8_t *want) {
+    static int turning, held_off, was_combo;
+    static uint32_t t0;
+    static int16_t f0;
+    uint8_t back = g_map[B_DOWN], dash = g_map[B_B], turn = g_map[B_LEFT];
+    if (!g_quickturn || !back || !dash) return;
+    int combo = want[back] && want[dash];
+    uint32_t va = re2_hud_facing();
+    if (!turning && combo && !was_combo && re2_hud_player_free()) {
+        turning = 1;
+        t0 = SDL_GetTicks();
+        f0 = (int16_t)MEM16(va);
+        if (g_trace) fprintf(stderr, "[pad] quick turn from %d\n", f0);
+    }
+    if (g_trace && combo && !was_combo && !turning) {
+        char why[128];
+        re2_hud_why(why, sizeof why);
+        fprintf(stderr, "[pad] back + dash: %s\n", why);
+    }
+    was_combo = combo;
+    if (turning) {
+        uint32_t t = SDL_GetTicks() - t0;
+        if (re2_hud_player_held()) {                                /* hit, grabbed, a door: stop */
+            turning = 0;
+            if (g_trace) fprintf(stderr, "[pad] quick turn stopped after %u ms\n", t);
+        }
+        else if (t >= QT_MS) {
+            MEM16(va) = (uint16_t)((f0 + 0x800) & 0xFFF);
+            turning = 0;
+            if (g_trace) fprintf(stderr, "[pad] quick turn done, facing %d\n", MEM16(va));
+        } else {
+            MEM16(va) = (uint16_t)((f0 + (int)(0x800 * t / QT_MS)) & 0xFFF);
+            if (turn) want[turn] = 1;
+        }
+        held_off = 1;
+    }
+    if (held_off) {
+        if (!want[back]) held_off = 0;
+        else want[back] = 0, want[dash] = 0;
+    }
+}
+
 static void pad_poll(void) {
+    re2_hud_poll();                                    /* the tracker's work on the game thread */
     if ((g_polls++ % 60) == 0) open_pads();
     static const SDL_GameControllerButton k_btn[B_N] = {
         SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
@@ -98,6 +158,7 @@ static void pad_poll(void) {
         for (int b = 0; b < B_N; b++)
             if (held[b] && g_map[b]) want[g_map[b]] = 1;
     }
+    quick_turn(want);
     for (int vk = 1; vk < 256; vk++) {
         if (want[vk] == g_down[vk]) continue;
         g_down[vk] = want[vk];
@@ -115,6 +176,8 @@ void re2_pad_init(void) {
         for (char *t = strtok(buf, ","); t && b < B_N; t = strtok(NULL, ","), b++) g_map[b] = (uint8_t)strtoul(t, NULL, 16);
     }
     g_trace = getenv("RE2_PADTRACE") != NULL;
+    const char *qt = getenv("RE2_QUICKTURN");
+    if (qt && *qt == '0') g_quickturn = 0;
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "[pad] SDL: %s\n", SDL_GetError()); return; }
     open_pads();
     hle_screen_poll_hook = pad_poll;

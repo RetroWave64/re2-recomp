@@ -25,6 +25,8 @@
 extern const win32hle_shim re2_shims[], re2_diag_shims[], re2_early_shims[];   /* re2_shims.c */
 void re2_pad_init(void);                                                       /* re2_pad.c */
 void re2_movie_init(void);                                                     /* re2_movie.c */
+void re2_hud_init(const char *dir, int claire);                                /* re2_hud.c */
+extern volatile int g_re2_booted;                                              /* re2_hud.c */
 
 static char g_dir[1024];
 static char g_exe[64] = "LeonU.exe";   /* or ClaireU.exe: the app's argument */
@@ -63,9 +65,11 @@ static void load_registry(void) {
 
 static void *game_thread(void *arg) {
     (void)arg;
-    char exe[1100], cmd[80];
+    char exe[1100], cmd[200];
     snprintf(exe, sizeof exe, "%s/%s", g_dir, g_exe);
-    snprintf(cmd, sizeof cmd, "C:\\%s", g_exe);
+    /* RE2_ARGS: the exe's own switches, e.g. -mode3 (display mode 1-6) */
+    const char *args = getenv("RE2_ARGS");
+    snprintf(cmd, sizeof cmd, "C:\\%s%s%s", g_exe, args ? " " : "", args ? args : "");
     if (getenv("RE2_SLEEPTRACE")) win32hle_register(re2_diag_shims);   /* first registered wins */
     win32hle_register(re2_early_shims);
     recomp_host_init();
@@ -77,12 +81,15 @@ static void *game_thread(void *arg) {
     /* The SDL window the DirectDraw/Direct3D picture is shown in (full screen),
      * made on this thread: the game's message pump presents from here. */
     if (hle_screen_open("Resident Evil 2", 1, 0) != 0) fprintf(stderr, "[re2] no screen\n");
-    /* The game draws 4:3; the Thor's top screen is 16:9. RE2_ASPECT in re2.env:
-     * stretch (default), zoom (fill the screen at 4:3, top and bottom cut off),
-     * 4:3 (bars at the sides). */
+    /* The game draws 4:3; the Thor's top screen is 16:9. RE2_ASPECT (the start screen's
+     * PICTURE, or re2.env): stretch (default), zoom (fill the screen at 4:3, top and
+     * bottom cut off), 4:3 (bars at the sides). RE2_SCALE (its SCALING): sharp (the
+     * default), smooth, crt. */
     {
         const char *a = getenv("RE2_ASPECT");
         hle_screen_fit(a && !strcmp(a, "4:3") ? 0 : a && !strcmp(a, "zoom") ? 2 : 1);
+        const char *sc = getenv("RE2_SCALE");
+        if (sc && *sc && !hle_screen_scale(sc)) fprintf(stderr, "[re2] RE2_SCALE=%s: no such scaling\n", sc);
     }
     /* GOG's exe fixes Display Mode at 1: a 640x480 screen with the game's 320x240
      * picture blitted 1:1 in the middle (GOG's own ddraw.dll scales it up). Show
@@ -97,7 +104,9 @@ static void *game_thread(void *arg) {
      * a second; HLE_MAX_FPS). */
     hle_dd_blt_flips = 1;
     re2_pad_init();                                    /* the Thor's buttons as the game's keys */
+    re2_hud_init(g_dir, strcasecmp(g_exe, "ClaireU.exe") == 0);
     if (recomp_host_boot_permissive(exe)) { fprintf(stderr, "[re2] boot failed: %s\n", exe); g_rc = 2; return NULL; }
+    g_re2_booted = 1;                                  /* the tracker may read guest memory now */
     g_rc = (int)recomp_host_run();
     fprintf(stderr, "[re2] game returned %d\n", g_rc);
     return NULL;
@@ -199,13 +208,14 @@ static void own_saves(void) {
 }
 
 /* RE2_MEMDUMP=<va>,<bytes>: with RE2_WATCH, every 2 s, that guest memory to mem_<va>_<seconds>.bin. */
-static void dump_mem(const char *spec, int sec) {
+static void dump_mem(const char *spec, int sec, const char *label) {
     uint32_t va = (uint32_t)strtoul(spec, NULL, 16), n = 0;
     const char *c = strchr(spec, ',');
     if (c) n = (uint32_t)strtoul(c + 1, NULL, 0);
     if (!va || !n) return;
     char path[1200];
-    snprintf(path, sizeof path, "%s/mem_%08X_%03d.bin", g_dir, va, sec);
+    if (label) snprintf(path, sizeof path, "%s/mem_%08X_%s.bin", g_dir, va, label);
+    else snprintf(path, sizeof path, "%s/mem_%08X_%03d.bin", g_dir, va, sec);
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fwrite(hle_ptr(va), 1, n, f);
@@ -219,7 +229,23 @@ static void *watchdog(void *arg) {
     for (;;) {
         sleep(2);
         n++;
-        if (getenv("RE2_MEMDUMP")) dump_mem(getenv("RE2_MEMDUMP"), n * 2);
+        if (getenv("RE2_MEMDUMP")) {
+            /* RE2_MEMSNAP=1: only when a file "memsnap" appears in the game folder, to
+             * mem_<va>_<its text>.bin, then the file is removed (comparing states) */
+            char trig[1200], label[64] = "";
+            snprintf(trig, sizeof trig, "%s/memsnap", g_dir);
+            if (!getenv("RE2_MEMSNAP")) dump_mem(getenv("RE2_MEMDUMP"), n * 2, NULL);
+            else {
+                FILE *t = fopen(trig, "r");
+                if (t) {
+                    if (!fgets(label, sizeof label, t)) label[0] = 0;
+                    fclose(t);
+                    label[strcspn(label, "\r\n /")] = 0;
+                    dump_mem(getenv("RE2_MEMDUMP"), n * 2, label[0] ? label : "snap");
+                    remove(trig);
+                }
+            }
+        }
         const char *ds = getenv("RE2_DUMP_SEC");
         if (getenv("RE2_DUMP") && ds && !strcmp(ds, "every")) dump_surfaces(getenv("RE2_DUMP"), n * 2);
         else if (getenv("RE2_DUMP") && n * 2 == (ds ? atoi(ds) : 10)) dump_surfaces(getenv("RE2_DUMP"), -1);
@@ -234,6 +260,12 @@ int main(int argc, char **argv) {
     const char *ext = SDL_AndroidGetExternalStoragePath();
     snprintf(g_dir, sizeof g_dir, "%s", ext ? ext : ".");
     const char *which = argc > 1 ? argv[1] : NULL;         /* the app's argument: the exe */
+    /* then the start screen's settings, KEY=VALUE (re2.env, read next, can override them) */
+    for (int i = 2; i < argc; i++) {
+        char kv[256], *eq;
+        snprintf(kv, sizeof kv, "%s", argv[i]);
+        if ((eq = strchr(kv, '=')) && eq != kv && !strncmp(kv, "RE2_", 4)) { *eq = 0; setenv(kv, eq + 1, 1); }
+    }
 #else
     snprintf(g_dir, sizeof g_dir, "%s", argc > 1 ? argv[1] : ".");
     const char *which = argc > 2 ? argv[2] : NULL;

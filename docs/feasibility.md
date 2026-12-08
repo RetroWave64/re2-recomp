@@ -186,12 +186,89 @@ What works:
   Times New Roman. `tools/build_android.sh` now also rebuilds the runtime when a header
   in `runtime/compat` changes.
 
+## 2026-12-07: playing on
+
+The user played Claire's game on the Thor from the Dark Room save on through the police
+station: doors, other rooms, fights, items, the in-game (engine-drawn) cutscenes, all
+fine, in one run with no crash. The log stayed clean: no errors, no unresolved calls.
+
 What does not work yet, or is not checked:
 
-1. Further than the first street and the Dark Room: doors, other rooms, more movies.
+1. The movies later in the game (the FMV files, not the engine-drawn scenes), and the
+   game past the police station.
 2. The GDI text is not checked against the PC's: Noto Serif at 10 px, without hinting,
    is a little wider and softer than Windows' Times New Roman.
-3. Later: the bottom-screen tracker, the on-device build, picture size options.
+3. Done since: the bottom-screen tracker, the on-device build and the picture options (below).
+
+## 2026-12-07: the tracker, the on-device build, picture options
+
+- Picture options on the start screen, as RE3's: PICTURE (stretch, 4:3, zoom) and SCALING
+  (sharp, smooth, crt), passed to the game as `RE2_ASPECT` and `RE2_SCALE`. The game draws
+  320x240 (its 640x480 screen holds that picture 1:1), so there is no higher resolution to
+  offer.
+- The tracker (`runtime/host/re2_hud.c`, `android/.../com/re2thor/hud`), in RE3's tracker's
+  design and with its interface (`NativeState`), so the two can become one module later (a
+  collection APK). What it reads, in ClaireU.exe (Leon's are 0x80 lower where they differ;
+  `px` is the player's x, 0x9945A8):
+  - the floor maps: a table of floors at 0x548AC8 {u32 rooms, u8 count, u8 found bit, u16
+    file}, each room {u, v, w, h, x, y, arrow origin x, y, seen bit, state bit, u16 flags}.
+    The MAP??.ADT files are unpacked by the game's own loader (0x4C3780) into tracker/; the
+    tracker uses their pictures as shapes (0, 1 walls; 2 floors; 3 the floor's name).
+    Arrow = origin + ((x + 28000) / 450 + 6, -(z + 28000) / 450 + 6).
+  - health px+0x11E, most health px+0x12A, poison px+0x1E0 (non-zero), as the condition
+    function 0x508D70 bands them: poison; above half; above 40; above 20; danger.
+  - the weapon in hand, px+0xD6 (an item id, written as the status screen closes).
+  - the heartbeat: colours at 0x549230 (5 x {r g b, fade r g b}), waves through pointers at
+    0x549250, as RE3's (the same in both exes).
+  - item names: 0x539080 + u16[0x5396E0 + 2 id], or by a flag's own name (record byte
+    0x547EA9 + 8 id, flag array 0x999264, names u16[0x5397E2 + 2 flag]); RE3's text code.
+  - using, combining and sorting items: see the next section.
+- The on-device build (`tools/build_ondevice.sh`, `tools/pack_ondevice.py`,
+  `OnDeviceBuild.java`), ported from RE3's: an APK without game code that lifts, compiles
+  and links each exe on the phone.
+
+### Doors, the arrow, items from the tracker, quick turn
+
+- The player is the map screen's own arrow (0x500E60): Common/Datu/st0_pl.tim's third TIM,
+  12 x 12 sprites, ((facing + 0x100) >> 9) & 7, the brightness pulsing.
+- Doors come from the room files (Pl0/Rdu, Pl1/Rdu ROOM<stage+1><room><0|1>.RDT), scripts
+  from header offset 16 to 18: opcode 0x3B door_aot_set (32 bytes; 0x68 the four-corner kind,
+  40), lock byte 29, key byte 30. Locked while lock & 0x80 and its bit (lock & 0x3F) in the
+  array at stage + 0x218 is clear (the door handler 0x4ECEC0). Each is snapped to the map's
+  own door mark, the walls pictures' pixels of colour 0x211 (olive; 0x1A1 green are stairs).
+  maps.json version 2 gives each floor's room ids, from the game's own map_fn and entry_fn.
+- Items, from the status screen's item page (0x4FE440):
+  - slots stage + 0x220, 4 bytes {item, count, width (1, 2: the halves of a two-slot item),
+    -}; their number in the low byte of stage - 0x170; the equipped slot 0x69C5E8 (0x80 none)
+    with its item at +2 and the one before at +3.
+  - item records 0x547EA8 + 8 id {stack max, alt name flag, flags, mix count, u32 mix list},
+    mix entries {other item, op, result, picture}, looked up by 0x508DD0.
+  - use 0x4FEA30: a weapon is equipped as the status screen does on closing (0x508670: the id
+    into px + 0xD6, then 0x4D2D90, 0x4D26E0, 0x4C5340 if 0x10000 in px - 0x58, 0x4F01F0);
+    healing by the jump table at 0x4FECAC (0x23 spray full and counted at stage - 0x15A;
+    0x26 a quarter; 0x28 cure; 0x29 half; 0x2A, 0x2C full; 0x2B quarter + cure; 0x2D half +
+    cure; 0x2E full + cure), added at 0x4FEC57, the slot then emptied (0x508D00).
+  - combine 0x4FECE0, switch at 0x4FF644 on the op: 4 and 0x0B (herbs) make the result; 5 and
+    6 move ammo into the first or the second up to the stack max; 7 and 8 swap grenade rounds
+    (launcher = rounds - 0x0F); 9 and 10 (a six-round split of items 0x24, 0x25) left to the
+    menu. Then the slots close up (0x4FEFBA).
+  - "free": the player's work (px - 0x38) +4 = 1 and +5 from 0 to 3 (standing, moving,
+    stepping back; 5 while aiming), the main loop's mode ([0x6948CC] + 8, 0 in play and also
+    behind the status screen, so it tells little) as seen in play, and task 1 (0x6948E0 + 36,
+    routine at +4) not the status screen (0x5083B0): that is what refuses actions while the
+    status screen is up.
+  - LeonU.exe: data 0x80 lower (task data 0x70), code 0x220 to 0x280 lower: the addresses in
+    `re2_hud.c` were matched function by function with the addresses masked.
+- Quick turn (`re2_pad.c`): back + dash while free turns the facing (px + 0x3E) 180 degrees
+  over 260 ms, the turn key held for the game's turning step.
+
+Checked on the Thor with Claire (A_03, not saved): the doors sit on the map's door marks; the
+handgun reloaded from its ammo (5 + 34 -> 13 + 26), the spray healed 120/200 to 200 and the
+slots closed up, a key moved to an empty slot, sort ordered the slots, all as the game's own
+status screen then showed them; actions are refused while the status screen is up; quick turn
+turned Claire round. Not checked yet: equipping (one weapon only), herbs and grenade rounds,
+two-slot items, Leon (no Leon save yet). The on-device build made both exes on the Thor
+(about 3 minutes each) and its Leon ran to the title movie.
 
 Debugging switches added (`re2.env`): `RE2_MOVIETRACE`, `RE2_CROP=0` (whole 640x480
 screen), `RE2_DUMP_SEC=every` (surfaces every 2 s), `RE2_MEMDUMP=<va>,<bytes>` (guest memory

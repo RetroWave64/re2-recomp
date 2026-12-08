@@ -58,7 +58,7 @@ public final class SetupActivity extends Activity {
     /** The GOG exes' PE SizeOfImage (as tools/lift.py checks), for a clearer message. */
     private static final int GOG_SIZE_OF_IMAGE = 0x5AB000;
 
-    private static final String PREFS = "start", PREF_LAST = "last";
+    private static final String PREFS = GameActivity.PREFS, PREF_LAST = "last";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -77,6 +77,13 @@ public final class SetupActivity extends Activity {
         boolean force = getIntent().getBooleanExtra(EXTRA_SETUP, false);
         if (!force && gameReady(gameDir)) { showMenu(); return; }
         buildUi();
+        if (!force && BuildConfig.ON_DEVICE && filesReady(gameDir)) {
+            // the public APK: the game files are in, the game isn't made yet (or this APK is newer)
+            body.setText("Making the game from your game files. This takes a few minutes, once.");
+            choose.setVisibility(View.GONE);
+            bar.setVisibility(View.VISIBLE);
+            run(() -> { buildGames(); return null; });
+        }
     }
 
     // ---------------------------------------------------------------- screens
@@ -138,7 +145,9 @@ public final class SetupActivity extends Activity {
         body.setText("Choose the folder of your GOG copy of Resident Evil 2: the one with LeonU.exe, "
                 + "ClaireU.exe and the Common, Pl0 and Pl1 folders in it. Copy it from your PC to this "
                 + "device first, for example into Download/RE2.\n\nThe game files are copied into the "
-                + "app (about 900 MB).");
+                + "app (about 900 MB)."
+                + (BuildConfig.ON_DEVICE ? " Then the game is made from your LeonU.exe and ClaireU.exe on "
+                + "this device: a few minutes for each, once." : ""));
         body.setPadding(0, (int) (18 * dp), 0, (int) (22 * dp));
         root.addView(body);
 
@@ -198,7 +207,7 @@ public final class SetupActivity extends Activity {
         bar.setVisibility(View.VISIBLE);
         bar.setProgress(0);
         menu.refresh();
-        run(() -> { importFrom(tree); return null; });
+        run(() -> { importFrom(tree); buildGames(); return null; });
     }
 
     /** Runs the work off the UI thread; on success shows the start screen, on failure says why. */
@@ -251,14 +260,29 @@ public final class SetupActivity extends Activity {
                 () -> "Leon S. Kennedy's game (LeonU.exe).") : null;
         TextView c = claire ? menu.add("CLAIRE", () -> launch(GameActivity.EXE_CLAIRE),
                 () -> "Claire Redfield's game (ClaireU.exe).") : null;
+        TextView picture = setting("PICTURE", GameActivity.PREF_ASPECT, GameActivity.ASPECTS,
+                new String[] { "STRETCH", "4 : 3", "ZOOM" }, new String[] {
+                        "The whole picture, stretched to fill the screen.",
+                        "The whole picture at its own shape, with bars at the sides.",
+                        "Fills the screen at its own shape: the top and bottom are cut off." });
+        TextView scaling = setting("SCALING", GameActivity.PREF_SCALE, GameActivity.SCALES,
+                new String[] { "SHARP", "SMOOTH", "CRT" }, new String[] {
+                        "Crisp pixels, evenly sized.",
+                        "Softened, without visible pixels.",
+                        "Crisp, with the lines of an old television." });
         TextView again = menu.add("SET UP AGAIN", () -> {
             startActivity(new Intent(this, SetupActivity.class).putExtra(EXTRA_SETUP, true));
             finish();
         }, () -> "Choose the game folder again.");
         boolean first = true;
-        for (TextView t : new TextView[] { l, c, again }) {
+        for (TextView t : new TextView[] { l, c, picture, scaling, again }) {
             if (t == null) continue;
-            if (first) { col.addView(t, gap); first = false; } else col.addView(t);
+            if (first) { col.addView(t, gap); first = false; }
+            else if (t == picture) {
+                LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+                g.topMargin = (int) (10 * dp);
+                col.addView(t, g);
+            } else col.addView(t);
         }
 
         TextView help = text(13, PALE);
@@ -269,12 +293,29 @@ public final class SetupActivity extends Activity {
 
         TextView keys = text(11, DIM);
         keys.setLetterSpacing(0.15f);
-        keys.setText("▲ ▼  MOVE      Ⓐ  SELECT");
+        keys.setText("▲ ▼  MOVE      ◀ ▶  CHANGE      Ⓐ  SELECT");
         col.addView(keys);
 
         stage(new Backdrop(this, 0f, true), col);
         boolean lastClaire = c != null && GameActivity.EXE_CLAIRE.equals(prefs.getString(PREF_LAST, ""));
         menu.select(lastClaire && l != null ? 1 : 0);
+    }
+
+    /** A start-screen setting: left, right, A or a tap steps through its values (kept in prefs,
+     *  read by GameActivity). */
+    private TextView setting(String name, String pref, String[] values, String[] shown, String[] helps) {
+        java.util.function.IntSupplier at = () -> {
+            String v = prefs.getString(pref, values[0]);
+            for (int i = 0; i < values.length; i++) if (values[i].equals(v)) return i;
+            return 0;
+        };
+        java.util.function.IntConsumer step = d -> {
+            prefs.edit().putString(pref, values[(at.getAsInt() + d + values.length) % values.length]).apply();
+            menu.refresh();
+        };
+        TextView t = menu.add("", () -> step.accept(1), () -> helps[at.getAsInt()]);
+        menu.side(t, step, () -> name + "   " + shown[at.getAsInt()]);
+        return t;
     }
 
     // ---------------------------------------------------------------- the menu
@@ -288,6 +329,8 @@ public final class SetupActivity extends Activity {
         final List<TextView> items = new ArrayList<>();
         private final List<Runnable> takes = new ArrayList<>();
         private final List<java.util.function.Supplier<String>> helps = new ArrayList<>();
+        private final Map<TextView, java.util.function.IntConsumer> sides = new java.util.HashMap<>();
+        private final Map<TextView, java.util.function.Supplier<String>> labels = new java.util.HashMap<>();
         TextView help;
         private int sel = -1;
         private android.animation.ObjectAnimator pulse;
@@ -309,6 +352,13 @@ public final class SetupActivity extends Activity {
             return t;
         }
 
+        /** A setting: left and right step it, and its label shows the value. */
+        void side(TextView t, java.util.function.IntConsumer step, java.util.function.Supplier<String> label) {
+            sides.put(t, step);
+            labels.put(t, label);
+            t.setText(label.get());
+        }
+
         private boolean usable(int i) {
             TextView t = items.get(i);
             return !launching && t.isEnabled() && t.getVisibility() == View.VISIBLE;
@@ -324,6 +374,7 @@ public final class SetupActivity extends Activity {
             float dp = dp();
             for (int i = 0; i < items.size(); i++) {
                 TextView t = items.get(i);
+                if (labels.containsKey(t)) t.setText(labels.get(t).get());
                 boolean on = i == sel && t.isEnabled();
                 t.setTextColor(on ? Color.WHITE : t.isEnabled() ? DIM : 0xFF4A4644);
                 t.setShadowLayer(on ? 14 * dp : 4 * dp, 0, 0, on ? GLOW : 0xFF000000);
@@ -350,6 +401,12 @@ public final class SetupActivity extends Activity {
             switch (e.getKeyCode()) {
                 case KeyEvent.KEYCODE_DPAD_UP: if (down) move(-1); return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN: if (down) move(1); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_DPAD_RIGHT: {
+                    java.util.function.IntConsumer st = sel >= 0 && usable(sel) ? sides.get(items.get(sel)) : null;
+                    if (down && st != null) st.accept(e.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                    return true;
+                }
                 case KeyEvent.KEYCODE_BUTTON_A:
                 case KeyEvent.KEYCODE_BUTTON_START:
                 case KeyEvent.KEYCODE_ENTER:
@@ -383,18 +440,58 @@ public final class SetupActivity extends Activity {
         }).start();
     }
 
-    /** The exe was copied, and this APK has its library. */
+    /** The exe was copied, and this APK has its library (the public APK: made on this device). */
     private boolean playable(String exe) {
-        return new File(gameDir, exe).isFile()
-                && new File(getApplicationInfo().nativeLibraryDir, "lib" + GameActivity.library(exe) + ".so").isFile();
+        if (!new File(gameDir, exe).isFile()) return false;
+        if (BuildConfig.ON_DEVICE) return OnDeviceBuild.ready(this, OnDeviceBuild.Game.of(exe));
+        return new File(getApplicationInfo().nativeLibraryDir, "lib" + GameActivity.library(exe) + ".so").isFile();
     }
 
     // ---------------------------------------------------------------- checks
 
     private boolean gameReady(File dir) {
         if (!playable(GameActivity.EXE_LEON) && !playable(GameActivity.EXE_CLAIRE)) return false;
+        if (BuildConfig.ON_DEVICE && !gamesBuilt()) return false;
+        return filesReady(dir);
+    }
+
+    /** The game files are in the app: an exe and the game's folders. */
+    private static boolean filesReady(File dir) {
+        if (!new File(dir, GameActivity.EXE_LEON).isFile() && !new File(dir, GameActivity.EXE_CLAIRE).isFile()) return false;
         for (String d : DIRS) if (!new File(dir, d).isDirectory()) return false;
         return true;
+    }
+
+    // ---------------------------------------------------------------- the game (public APK)
+
+    /** Every exe in the app has its game: in the APK, or (the public APK) made on this device. */
+    private boolean gamesBuilt() {
+        if (!BuildConfig.ON_DEVICE) return true;
+        for (OnDeviceBuild.Game g : OnDeviceBuild.Game.values())
+            if (new File(gameDir, g.exe).isFile() && !OnDeviceBuild.ready(this, g)) return false;
+        return true;
+    }
+
+    /** The public APK has no game code: it makes each game's library from its exe now in the app. */
+    private void buildGames() throws Exception {
+        if (!BuildConfig.ON_DEVICE) return;
+        for (OnDeviceBuild.Game g : OnDeviceBuild.Game.values())
+            if (new File(gameDir, g.exe).isFile()) buildGame(g);
+    }
+
+    private void buildGame(OnDeviceBuild.Game g) throws Exception {
+        if (OnDeviceBuild.ready(this, g)) return;
+        ui.post(() -> bar.setProgress(0));
+        try {
+            OnDeviceBuild.build(this, g, new File(gameDir, g.exe), new OnDeviceBuild.Progress() {
+                @Override public void step(String text) { say(text); }
+                @Override public void fraction(double f) { progress((long) (f * 1000), 1000); }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "on-device build failed", e);
+            throw new SetupException("Making " + g.shown + " failed: " + e.getMessage()
+                    + "\nThe details are in Android/data/" + getPackageName() + "/files/" + g.log() + ".");
+        }
     }
 
     // ---------------------------------------------------------------- import
@@ -501,7 +598,7 @@ public final class SetupActivity extends Activity {
 
     /** Only the exe this build was made from (its library is that exe, recompiled). */
     private static boolean accepted(byte[] exe, String want) throws Exception {
-        if (want.isEmpty()) return false;
+        if (want.isEmpty()) return BuildConfig.ON_DEVICE && sizeOfImage(exe) == GOG_SIZE_OF_IMAGE;
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         StringBuilder hex = new StringBuilder();
         for (byte b : md.digest(exe)) hex.append(String.format("%02x", b));

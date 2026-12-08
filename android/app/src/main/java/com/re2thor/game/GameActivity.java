@@ -6,11 +6,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+
+import com.re2thor.hud.HudPresentation;
 
 import org.libsdl.app.SDLActivity;
 
@@ -31,7 +34,8 @@ public class GameActivity extends SDLActivity {
     private final Runnable reset = this::softReset;
     private final Runnable drawCheck = this::checkDrawn;
     private final Window.OnFrameMetricsAvailableListener frames = (w, metrics, dropped) -> ui.post(this::firstFrame);
-    private boolean selectDown, startDown, resetArmed, drewFrame;
+    private boolean selectDown, startDown, resetArmed, drewFrame, started;
+    private HudPresentation hud;
 
     /** Watches for Select + Start held together (the game still gets every key). */
     @Override
@@ -58,6 +62,7 @@ public class GameActivity extends SDLActivity {
     }
 
     private void restart(int tries) {
+        if (hud != null) hud.dismiss();
         startActivity(new Intent(this, RestartActivity.class)
                 .putExtra(RestartActivity.EXTRA_PID, Process.myPid())
                 .putExtra(EXTRA_TRIES, tries)
@@ -75,7 +80,7 @@ public class GameActivity extends SDLActivity {
         if (drewFrame) return;
         if (!hasWindowFocus()) { ui.postDelayed(drawCheck, FIRST_FRAME_MS); return; }
         int tries = getIntent().getIntExtra(EXTRA_TRIES, 0);
-        if (tries >= FIRST_FRAME_TRIES) { Log.w("re2", "the window has not drawn; giving up restarting"); return; }
+        if (tries >= FIRST_FRAME_TRIES) { Log.w("re2", "the window has not drawn; giving up restarting"); showHud(); return; }
         Log.w("re2", "the window has not drawn: restarting");
         restart(tries + 1);
     }
@@ -85,6 +90,7 @@ public class GameActivity extends SDLActivity {
         drewFrame = true;
         ui.removeCallbacks(drawCheck);
         getWindow().removeOnFrameMetricsAvailableListener(frames);
+        if (started) showHud();
     }
 
     private String exe() {
@@ -100,10 +106,32 @@ public class GameActivity extends SDLActivity {
         return new String[] { "SDL2", library(exe()) };
     }
 
-    /** The exe the host runs (re2_main.c). */
+    /** The public APK (ON_DEVICE) runs the library the setup screen made on this device. */
+    private String builtGame() { return getFilesDir() + "/game/lib" + library(exe()) + ".so"; }
+
+    @Override
+    public void loadLibraries() {
+        if (!BuildConfig.ON_DEVICE) { super.loadLibraries(); return; }
+        org.libsdl.app.SDL.loadLibrary("SDL2", this);
+        System.load(builtGame());
+    }
+
+    @Override
+    protected String getMainSharedObject() {
+        return BuildConfig.ON_DEVICE ? builtGame() : super.getMainSharedObject();
+    }
+
+    /** The start screen's picture settings (SharedPreferences "start"). */
+    public static final String PREFS = "start", PREF_ASPECT = "aspect", PREF_SCALE = "scale";
+    public static final String[] ASPECTS = { "stretch", "4:3", "zoom" }, SCALES = { "sharp", "smooth", "crt" };
+
+    /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT and RE2_SCALE. */
     @Override
     protected String[] getArguments() {
-        return new String[] { exe() };
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        return new String[] { exe(),
+                "RE2_ASPECT=" + p.getString(PREF_ASPECT, ASPECTS[0]),
+                "RE2_SCALE=" + p.getString(PREF_SCALE, SCALES[0]) };
     }
 
     @Override
@@ -113,6 +141,37 @@ public class GameActivity extends SDLActivity {
         // Only frames the window really drew are reported.
         getWindow().addOnFrameMetricsAvailableListener(frames, ui);
         hideBars();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        // The tracker opens once the game's window has drawn, so the two don't start together.
+        if (drewFrame) showHud();
+    }
+
+    @Override
+    protected void onStop() {
+        started = false;
+        if (hud != null) hud.dismiss();
+        hud = null;
+        super.onStop();
+    }
+
+    /** The tracker on the bottom screen (com.re2thor.hud), when there is one. */
+    private void showHud() {
+        if (hud != null) return;
+        Display bottom = HudPresentation.findDisplay(this, getDisplay());
+        if (bottom == null) { Log.i("re2", "no second screen: no tracker"); return; }
+        try {
+            hud = new HudPresentation(this, bottom, getExternalFilesDir(null));
+            hud.setOnDismissListener(d -> { if (hud == d) hud = null; });
+            hud.show();
+        } catch (WindowManager.InvalidDisplayException e) {
+            Log.w("re2", "tracker could not open on display " + bottom.getDisplayId(), e);
+            hud = null;
+        }
     }
 
     @Override

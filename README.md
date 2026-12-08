@@ -27,8 +27,35 @@ far it runs and what is left.
 - The movies, with their pictures (Intel Indeo 5).
 - Saving at a typewriter and loading, with the save lists' text.
 - Soft reset: hold Select + Start for 2 s.
+- Picture options on the start screen: PICTURE (stretch, 4:3, zoom) and SCALING (sharp,
+  smooth, crt). The game draws at 320x240, so that is all the detail there is to scale.
+- A tracker on the Thor's bottom screen, in the same design as RE3's (see below).
+- A public APK that builds the game on the phone (see below).
 
-Not yet: the bottom-screen tracker.
+## The tracker
+
+The bottom screen shows the game's own floor map, read from the running game: the rooms the
+game's map screen would show (the ones you have been in, and the rest of a floor once you have
+picked up its map), coloured as RE3's tracker colours its map, with you as the map screen's own green arrow and
+the doors of the rooms you have been in marked red while locked and yellow once they open. Under
+it are the floor's name and the room, your condition with the status screen's heartbeat, and the
+weapon in hand with its rounds and spare ammo. Drag and pinch the map; double-tap (or the
+top-right button) to make it fill the screen. The top-left button switches to your items; a
+long-press on one shows its name as the game writes it.
+
+Tap a weapon to equip it or a healing item to use it; drag one item onto another to combine
+them (reload, merge ammo, mix herbs, change grenade rounds) or, where they don't combine, to
+swap their places; the sort button orders the slots. The game does each between two frames
+the way its status screen would, and refuses while you aim, a menu is open or an event runs
+("Not now"). The few combinations it does not handle answer "Use menu".
+
+The tracker keeps nothing of its own: the game keeps the rooms you have seen and the maps you
+have found in the save, so a load shows that save's map. The first time the game runs it
+unpacks its floor maps into `tracker/` in its folder for the tracker to draw.
+
+The trackers of this project and RE3's share one design and one interface to the game
+(`NativeState`: snapshot, heartbeat, use, combine, sort, item names), so that they can later
+become one module, for example in a single APK with several games.
 
 ## Controls
 
@@ -45,6 +72,9 @@ them), laid out as on the PlayStation:
 | Y, LB | map |
 | Back (Select) | skip a movie |
 | right stick click | options |
+
+Quick turn, as in RE3: back and dash together (down, then B or X) turn you round. RE2 has no
+such move; the pad adds it. `RE2_QUICKTURN=0` in `re2.env` turns it off.
 
 `RE2_PADMAP` in `re2.env` changes it (see the top of `runtime/host/re2_pad.c`).
 
@@ -94,6 +124,17 @@ For testing, `tools/run_thor.sh` builds, installs, starts the game and pulls its
 screenshot; `tools/push_game.sh` copies a GOG folder already on the device into the app.
 
 Don't share the APK, or anything in `gen/`, `out/` or `build/`: they contain the game.
+
+### The APK that builds the game on the phone
+
+`sh tools/build_ondevice.sh` makes an APK with no game code in it (app name "RE2 (builds on
+device)", package `com.re2thor.game.ondevice`, so it installs beside the other). It carries
+pcrecomp, the runtime and Termux's clang, lld and Python; after setup it recompiles your own
+`LeonU.exe` and `ClaireU.exe` on the phone, a few minutes each. Being free of game code, that
+APK can be shared. It needs what the steps above need, and downloads the pinned Termux packages
+(about 75 MB) the first time; `TERMUX_DEBS` can name a folder that has them already. Set
+`RE2_SIGNING` to a release key's properties file for a release build (see
+`android/app/build.gradle.kts`).
 
 If something breaks, `Android/data/com.re2thor.game/files/re2.log` (`claire.log` for Claire) on
 the device says what the game was doing; lines starting `ICALL: unresolved VA` mean code that
