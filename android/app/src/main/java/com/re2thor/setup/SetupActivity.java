@@ -28,6 +28,7 @@ import android.widget.TextView;
 
 import com.re2thor.game.BuildConfig;
 import com.re2thor.game.GameActivity;
+import com.re2thor.game.GameFiles;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -72,8 +73,8 @@ public final class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        gameDir = getExternalFilesDir(null);
-        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        gameDir = GameFiles.dir(this);
+        prefs = getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE);
         boolean force = getIntent().getBooleanExtra(EXTRA_SETUP, false);
         if (!force && gameReady(gameDir)) { showMenu(); return; }
         buildUi();
@@ -296,9 +297,63 @@ public final class SetupActivity extends Activity {
         keys.setText("▲ ▼  MOVE      ◀ ▶  CHANGE      Ⓐ  SELECT");
         col.addView(keys);
 
-        stage(new Backdrop(this, 0f, true), col);
+        // Behind the menu, from the game's own art gallery: the police station's main hall, and
+        // Leon and Claire at the sides, the one chosen lit (Gallery; plain black without them).
+        Backdrop bg = new Backdrop(this, 0.5f, true);
+        FrameLayout root = stage(bg, col);
+        bg.show(Gallery.hall(gameDir), true);
+        android.widget.ImageView leonFig = figure(root, l != null ? Gallery.figure(gameDir, Gallery.LEON) : null, false);
+        android.widget.ImageView claireFig = figure(root, c != null ? Gallery.figure(gameDir, Gallery.CLAIRE) : null, true);
+        menu.onSelect = t -> {
+            light(leonFig, t == l ? 1f : t == c ? 0.32f : 0.55f);
+            light(claireFig, t == c ? 1f : t == l ? 0.32f : 0.55f);
+        };
         boolean lastClaire = c != null && GameActivity.EXE_CLAIRE.equals(prefs.getString(PREF_LAST, ""));
         menu.select(lastClaire && l != null ? 1 : 0);
+    }
+
+    /** A character's picture standing at one side of the start screen, under the menu; null when
+     *  there is no picture. */
+    private android.widget.ImageView figure(FrameLayout root, android.graphics.Bitmap bm, boolean right) {
+        if (bm == null) return null;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int h = (int) (sh * 0.9f), w = h * bm.getWidth() / bm.getHeight();
+        android.widget.ImageView v = new android.widget.ImageView(this);
+        v.setImageBitmap(bm);
+        v.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        v.setAlpha(0f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h,
+                Gravity.BOTTOM | (right ? Gravity.RIGHT : Gravity.LEFT));
+        int side = (int) (sw * 0.07f);
+        if (right) lp.rightMargin = side; else lp.leftMargin = side;
+        root.addView(v, 1, lp);                         // over the backdrop, under the menu
+        return v;
+    }
+
+    /** Each figure's light (1 lit, lower darker and greyer) and the change under way. */
+    private final Map<View, float[]> lights = new java.util.HashMap<>();
+    private final Map<View, android.animation.ValueAnimator> lighting = new java.util.HashMap<>();
+
+    /** Brings a figure to a light, from 1 (as painted) down: darker and greyer, never see-through. */
+    private void light(android.widget.ImageView v, float to) {
+        if (v == null) return;
+        if (v.getAlpha() == 0f) v.animate().alpha(1f).setDuration(500).start();
+        float[] now = lights.computeIfAbsent(v, k -> new float[] { to });
+        android.animation.ValueAnimator old = lighting.get(v);
+        if (old != null) old.cancel();
+        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(now[0], to).setDuration(300);
+        a.addUpdateListener(x -> {
+            now[0] = (float) x.getAnimatedValue();
+            android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
+            m.setSaturation(0.25f + 0.75f * now[0]);
+            android.graphics.ColorMatrix dark = new android.graphics.ColorMatrix();
+            dark.setScale(now[0], now[0], now[0], 1f);
+            m.postConcat(dark);
+            v.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
+        });
+        lighting.put(v, a);
+        a.start();
     }
 
     /** A start-screen setting: left, right, A or a tap steps through its values (kept in prefs,
@@ -368,7 +423,11 @@ public final class SetupActivity extends Activity {
             if (i < 0 || i >= items.size()) return;
             sel = i;
             refresh();
+            if (onSelect != null) onSelect.accept(items.get(i));
         }
+
+        /** Told each time the choice moves, with the item chosen. */
+        java.util.function.Consumer<TextView> onSelect;
 
         void refresh() {
             float dp = dp();

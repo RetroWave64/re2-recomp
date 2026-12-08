@@ -38,6 +38,8 @@ android {
         versionCode = 100                      // major * 10000 + minor * 100 + patch
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+        // A collection app (several games in one) builds this game with its own subfolder.
+        buildConfigField("String", "GAME_SUBDIR", "\"\"")
         buildConfigField("String", "LEON_EXE_SHA256", "\"${sha("leon")}\"")
         buildConfigField("String", "CLAIRE_EXE_SHA256", "\"${sha("claire")}\"")
         manifestPlaceholders["appIcon"] = if (gameIcon) "@mipmap/ic_game" else "@mipmap/ic_launcher"

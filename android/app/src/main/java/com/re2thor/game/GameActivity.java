@@ -128,7 +128,7 @@ public class GameActivity extends SDLActivity {
     /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT and RE2_SCALE. */
     @Override
     protected String[] getArguments() {
-        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        android.content.SharedPreferences p = getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE);
         return new String[] { exe(),
                 "RE2_ASPECT=" + p.getString(PREF_ASPECT, ASPECTS[0]),
                 "RE2_SCALE=" + p.getString(PREF_SCALE, SCALES[0]) };
@@ -136,6 +136,12 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // The game's folder, for the native side: set before SDL starts the game's thread.
+        try {
+            android.system.Os.setenv(GameFiles.ENV_DIR, String.valueOf(GameFiles.dir(this)), true);
+        } catch (android.system.ErrnoException e) {
+            Log.w("game", "cannot set " + GameFiles.ENV_DIR, e);
+        }
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // Only frames the window really drew are reported.
@@ -165,7 +171,7 @@ public class GameActivity extends SDLActivity {
         Display bottom = HudPresentation.findDisplay(this, getDisplay());
         if (bottom == null) { Log.i("re2", "no second screen: no tracker"); return; }
         try {
-            hud = new HudPresentation(this, bottom, getExternalFilesDir(null));
+            hud = new HudPresentation(this, bottom, GameFiles.dir(this));
             hud.setOnDismissListener(d -> { if (hud == d) hud = null; });
             hud.show();
         } catch (WindowManager.InvalidDisplayException e) {

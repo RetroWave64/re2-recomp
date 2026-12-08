@@ -22,7 +22,8 @@ far it runs and what is left.
 - `LeonU.exe` and `ClaireU.exe` (Leon's and Claire's discs) each recompiled to native ARM64 code,
   running full screen on the Thor's top screen (stretched to 16:9; `RE2_ASPECT=4:3` or `zoom` in
   `re2.env` for the others).
-- A start screen: Leon or Claire.
+- A start screen: Leon or Claire, over the police station hall from the game's own art gallery
+  (read from your game files, as RE3's start screen reads its title art).
 - Setup on the device from your own GOG folder.
 - The movies, with their pictures (Intel Indeo 5).
 - Saving at a typewriter and loading, with the save lists' text.
