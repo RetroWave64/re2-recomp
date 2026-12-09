@@ -30,7 +30,8 @@ far it runs and what is left.
 - Soft reset: hold Select + Start for 2 s.
 - Picture options on the start screen: PICTURE (stretch, 4:3, zoom) and SCALING (sharp,
   smooth, crt). The game draws at 320x240, so that is all the detail there is to scale.
-- A tracker on the Thor's bottom screen, in the same design as RE3's (see below).
+- A tracker on the Thor's bottom screen, in the same design as RE3's (see below). TRACKER OFF
+  on the start screen leaves the bottom screen black.
 - A public APK that builds the game on the phone (see below).
 
 ## The tracker

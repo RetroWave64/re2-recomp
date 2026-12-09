@@ -124,6 +124,9 @@ public class GameActivity extends SDLActivity {
     /** The start screen's picture settings (SharedPreferences "start"). */
     public static final String PREFS = "start", PREF_ASPECT = "aspect", PREF_SCALE = "scale";
     public static final String[] ASPECTS = { "stretch", "4:3", "zoom" }, SCALES = { "sharp", "smooth", "crt" };
+    /** The TRACKER setting: off leaves the bottom screen black. */
+    public static final String PREF_TRACKER = "tracker", TRACKER_OFF = "off";
+    public static final String[] TRACKERS = { "on", TRACKER_OFF };
 
     /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT and RE2_SCALE. */
     @Override
@@ -174,10 +177,24 @@ public class GameActivity extends SDLActivity {
             hud = new HudPresentation(this, bottom, GameFiles.dir(this));
             hud.setOnDismissListener(d -> { if (hud == d) hud = null; });
             hud.show();
+            if (!trackerShown(this)) hide(hud);
         } catch (WindowManager.InvalidDisplayException e) {
             Log.w("re2", "tracker could not open on display " + bottom.getDisplayId(), e);
             hud = null;
         }
+    }
+
+    public static boolean trackerShown(android.content.Context c) {
+        return !TRACKER_OFF.equals(c.getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE)
+                .getString(PREF_TRACKER, TRACKERS[0]));
+    }
+
+    /** The tracker unseen: a black screen. It still follows the game, as when it is shown. */
+    private static void hide(android.app.Presentation p) {
+        p.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK));
+        android.view.ViewGroup content = p.findViewById(android.R.id.content);
+        if (content != null) for (int i = 0; i < content.getChildCount(); i++)
+            content.getChildAt(i).setVisibility(android.view.View.INVISIBLE);
     }
 
     @Override

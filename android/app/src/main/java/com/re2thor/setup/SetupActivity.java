@@ -271,12 +271,16 @@ public final class SetupActivity extends Activity {
                         "Crisp pixels, evenly sized.",
                         "Softened, without visible pixels.",
                         "Crisp, with the lines of an old television." });
+        TextView tracker = setting("TRACKER", GameActivity.PREF_TRACKER, GameActivity.TRACKERS,
+                new String[] { "ON", "OFF" }, new String[] {
+                        "The map, your condition and your items on the bottom screen.",
+                        "The bottom screen stays black." });
         TextView again = menu.add("SET UP AGAIN", () -> {
             startActivity(new Intent(this, SetupActivity.class).putExtra(EXTRA_SETUP, true));
             finish();
         }, () -> "Choose the game folder again.");
         boolean first = true;
-        for (TextView t : new TextView[] { l, c, picture, scaling, again }) {
+        for (TextView t : new TextView[] { l, c, picture, scaling, tracker, again }) {
             if (t == null) continue;
             if (first) { col.addView(t, gap); first = false; }
             else if (t == picture) {
