@@ -27,7 +27,6 @@ far it runs and what is left.
 - Setup on the device from your own GOG folder.
 - The movies, with their pictures (Intel Indeo 5).
 - Saving at a typewriter and loading, with the save lists' text.
-- Soft reset: hold Select + Start for 2 s.
 - Picture options under OPTIONS on the start screen: PICTURE (stretch, 4:3, zoom) and
   SCALING (sharp, smooth, crt). The game draws at 320x240, so that is all the detail there is
   to scale.
@@ -37,6 +36,10 @@ far it runs and what is left.
   top-left corner, while you are in play (not over the map, the status screen, a door or an
   event). A tap makes it bigger, another smaller again. MINI MAP in OPTIONS: AUTO (the
   default) shows it when there is no second screen, ON always, OFF never.
+- Leaving the game: hold Select + Start for 1 s (or press the device's Back key). The game
+  pauses and asks: BACK TO THE MENU returns to the start screen (in the Collection, its
+  menu) without closing the app; KEEP PLAYING (or B) carries on. A movie paused this way
+  keeps its sound in step.
 - A public APK that builds the game on the phone (see below).
 
 ## The tracker
