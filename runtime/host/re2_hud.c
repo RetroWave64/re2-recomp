@@ -123,6 +123,7 @@ static int slot_count(void);
 
 /* One JSON object, or {"game":false} before the exe is mapped. Only the slots the player has
  * are sent: 8, or 10 once the side pack is used. */
+static int menu_open(void);
 static int snapshot(char *out, int cap) {
     if (!g_re2_booted) return snprintf(out, cap, "{\"game\":false}");
     int16_t stage, room, facing, hp, hpmax, poison;
@@ -142,9 +143,9 @@ static int snapshot(char *out, int cap) {
     int n = snprintf(out, cap,
         "{\"game\":true,\"stage\":%d,\"room\":%d,\"map\":%d,\"entry\":%d,\"x\":%d,\"z\":%d,"
         "\"facing\":%d,\"hp\":%d,\"hpmax\":%d,\"poison\":%d,\"equip\":[%d,%d],\"act\":[%d,%d],"
-        "\"gflags\":%u,\"pflags\":%u,\"special\":[%d,%d],\"slots\":[",
+        "\"gflags\":%u,\"pflags\":%u,\"menu\":%d,\"special\":[%d,%d],\"slots\":[",
         stage, room, g_map, g_entry, x, z, facing, hp, hpmax, poison, eslot, equip,
-        act < 0 ? -1 : act >> 4, act < 0 ? 0 : act & 15, gflags, pflags, special[0], special[1]);
+        act < 0 ? -1 : act >> 4, act < 0 ? 0 : act & 15, gflags, pflags, menu_open(), special[0], special[1]);
     for (int i = 0, ns = slot_count(); i < ns && n < cap; i++)
         n += snprintf(out + n, cap - n, "%s[%d,%d]", i ? "," : "", slots[i * 4], slots[i * 4 + 1]);
     if (n < cap) n += snprintf(out + n, cap - n, "],\"visited\":\"");
@@ -272,6 +273,15 @@ static int free_now(void) {
     uint32_t work = MEM32(g_a->mode);
     return MEM8(A_PLAYER + 4) == 1 && MEM8(A_PLAYER + 5) <= 3 && work && MEM8(work + 8) == g_play_mode
         && MEM32(g_a->tasks + 36 + 4) != g_a->status_fn;
+}
+
+/* A screen over play: the status screen, or the main loop out of its play mode (the map, a
+ * door, an event). Not aiming: the player's own routine isn't looked at. For the mini-map,
+ * which steps aside then. */
+static int menu_open(void) {
+    if (!g_re2_booted || g_play_mode < 0) return 0;
+    uint32_t work = MEM32(g_a->mode);
+    return !work || MEM8(work + 8) != g_play_mode || MEM32(g_a->tasks + 36 + 4) == g_a->status_fn;
 }
 
 /* For re2_pad.c's quick turn: the player's facing (s16, 4096 a turn), and whether it may turn. */

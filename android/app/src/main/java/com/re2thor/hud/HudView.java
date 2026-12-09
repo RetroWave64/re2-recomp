@@ -56,8 +56,12 @@ final class HudView extends View {
     private final RectF tmp = new RectF();
     private final Rect src = new Rect();
 
-    HudView(Context ctx) {
+    HudView(Context ctx) { this(ctx, false); }
+
+    /** mini: the mini-map over the game (MiniMap), the map alone in a corner. */
+    HudView(Context ctx, boolean mini) {
         super(ctx);
+        this.mini = mini;
         setFocusable(false);
         stroke.setStyle(Paint.Style.STROKE);
         text.setColor(TEXT);
@@ -133,6 +137,7 @@ final class HudView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (mini) return miniTouch(e);
         if (items && dragTouch(e)) return true;
         pinch.onTouchEvent(e);
         gestures.onTouchEvent(e);
@@ -363,8 +368,76 @@ final class HudView extends View {
     void setState(GameState s) { state = s; invalidate(); }
     void setConnected(boolean c) { connected = c; invalidate(); }
 
+    // ---------------------------------------------------------------- mini-map
+    // Over the game, in its top-left corner: the floor map around the player and the room's name
+    // on a dark glass panel, only while in play (not with the game's map, status screen, a door
+    // or an event over it). A tap on it makes it bigger, another smaller again. The view covers
+    // the whole game; touches outside the panel go through to what's below.
+
+    private final boolean mini;
+    private boolean miniLarge;
+    private final RectF miniRect = new RectF();
+    private float miniDownX, miniDownY;
+
+    private boolean miniTouch(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (!miniRect.contains(e.getX(), e.getY())) return false;
+                miniDownX = e.getX();
+                miniDownY = e.getY();
+                return true;
+            case MotionEvent.ACTION_UP:
+                if (Math.hypot(e.getX() - miniDownX, e.getY() - miniDownY) < 3 * slop) {
+                    miniLarge = !miniLarge;
+                    invalidate();
+                }
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void drawMini(Canvas c) {
+        int w = getWidth(), h = getHeight();
+        GameState s = state;
+        miniRect.setEmpty();
+        if (gameMap == null || s == null || !s.inPlay() || s.menu
+                || s.map < 0 || s.map >= gameMap.floors.length) { postInvalidateDelayed(250); return; }
+        // large stays above the touch stick (its top at 0.47 of the height)
+        float rw = w * (miniLarge ? 0.42f : 0.25f), rh = h * (miniLarge ? 0.44f : 0.36f);
+        miniRect.set(w * 0.012f, h * 0.02f, w * 0.012f + rw, h * 0.02f + rh);
+        float u = rh / 60f;
+        fill.setColor(0xC8101114);
+        c.drawRoundRect(miniRect, 2 * u, 2 * u, fill);
+        float titleH = 7 * u;
+        RectF area = new RectF(miniRect.left + u, miniRect.top + u, miniRect.right - u, miniRect.bottom - titleH - u);
+        drawGameMap(c, area, u);
+        // the floor's name as the game's map screen writes it, then the room
+        float x = miniRect.left + 2 * u, base = miniRect.bottom - u - titleH * 0.3f;
+        Bitmap title = floorTitle(s);
+        text.setColor(TEXT);
+        if (title != null) {
+            float th = titleH * 0.55f, tw = th * TITLE_W / TITLE_H;
+            src.set(0, 0, TITLE_W, TITLE_H);
+            tmp.set(x, base - th * 0.85f, x + tw, base + th * 0.15f);
+            shape.setColorFilter(tint(TEXT));
+            c.drawBitmap(title, src, tmp, shape);
+            x = tmp.right + 2 * u;
+            text.setColor(DIM);
+        }
+        String name = gameMap.roomName(s.roomId());
+        String room = name != null ? name : "Room " + s.roomId();
+        fitText(room, miniRect.right - 2 * u - x, titleH * 0.55f);
+        c.drawText(room, x, base, text);
+        stroke.setColor(0x55FFFFFF);
+        stroke.setStrokeWidth(Math.max(1f, 0.3f * u));
+        c.drawRoundRect(miniRect, 2 * u, 2 * u, stroke);
+        postInvalidateDelayed(66);
+    }
+
     @Override
     protected void onDraw(Canvas c) {
+        if (mini) { drawMini(c); return; }
         int w = getWidth(), h = getHeight();
         float u = Math.min(w, h) / 100f;                    // layout unit: 1% of the short side
         c.drawColor(BG);

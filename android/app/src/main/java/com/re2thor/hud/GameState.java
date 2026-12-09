@@ -19,6 +19,8 @@ final class GameState {
     /** Equipped inventory slot and item id (slot -1 when it isn't in a slot, id 0 for none). */
     int equipSlot = -1, equipId;
     long gflags, pflags;
+    /** A screen over play (status screen, map, door, event): re2_hud.c menu_open. */
+    boolean menu;
     /** The game's bit arrays: rooms seen, rooms in their second state, floor maps found. */
     byte[] visited = new byte[0], roomState = new byte[0], found = new byte[0];
     /** The game's bit array of doors unlocked, by a door's lock byte (& 0x3F). */
@@ -48,6 +50,7 @@ final class GameState {
         s.poison = o.optInt("poison", 0);
         s.gflags = o.optLong("gflags");
         s.pflags = o.optLong("pflags");
+        s.menu = o.optInt("menu") != 0;
         s.exported = o.optInt("exported") == 1;
         JSONArray eq = o.optJSONArray("equip");
         if (eq != null) { s.equipSlot = eq.getInt(0); s.equipId = eq.getInt(1); }

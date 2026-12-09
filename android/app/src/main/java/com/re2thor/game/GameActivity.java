@@ -14,6 +14,8 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 import com.re2thor.hud.HudPresentation;
+import com.re2thor.hud.MiniMap;
+import com.re2thor.hud.Tracker;
 
 import org.libsdl.app.SDLActivity;
 
@@ -36,10 +38,14 @@ public class GameActivity extends SDLActivity {
     private final Window.OnFrameMetricsAvailableListener frames = (w, metrics, dropped) -> ui.post(this::firstFrame);
     private boolean selectDown, startDown, resetArmed, drewFrame, started;
     private HudPresentation hud;
+    private Tracker tracker;
+    private android.view.View miniMap;
+    private TouchPad touch;
 
     /** Watches for Select + Start held together (the game still gets every key). */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (touch != null && fromController(e.getSource())) touch.controllerUsed();
         int k = e.getKeyCode();
         if (k == KeyEvent.KEYCODE_BUTTON_SELECT || k == KeyEvent.KEYCODE_BUTTON_START) {
             boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
@@ -54,6 +60,36 @@ public class GameActivity extends SDLActivity {
         return super.dispatchKeyEvent(e);
     }
 
+    @Override
+    public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        if (touch != null && fromController(e.getSource())) touch.controllerUsed();
+        return super.dispatchGenericMotionEvent(e);
+    }
+
+    private static boolean fromController(int source) {
+        return (source & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD
+                || (source & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK;
+    }
+
+    /**
+     * The touch controls, laid out for RE2's buttons (re2_pad.c): A action and fire, B dash and
+     * cancel, RB draw (aim) the weapon, Start the status screen, Y the map, Back skip a movie.
+     * AIM FIRE aims, then fires while held. Back and dash together still turn the player round.
+     */
+    private static TouchPad.Control[] touchControls() {
+        int aim = TouchPad.bit(TouchPad.RB), fire = TouchPad.bit(TouchPad.A);
+        return new TouchPad.Control[] {
+            TouchPad.Control.stick(0.13f, 0.66f, 0.38f),
+            TouchPad.Control.button("action", "ACTION", fire, 0.90f, 0.70f, 0.19f),
+            TouchPad.Control.button("run", "RUN", TouchPad.bit(TouchPad.B), 0.77f, 0.84f, 0.17f),
+            TouchPad.Control.button("aim", "AIM", aim, 0.78f, 0.55f, 0.17f),
+            TouchPad.Control.combo("aimfire", "AIM\nFIRE", aim, fire, 0.90f, 0.44f, 0.17f),
+            TouchPad.Control.button("items", "ITEMS", TouchPad.bit(TouchPad.START), 0.94f, 0.10f, 0.12f),
+            TouchPad.Control.button("map", "MAP", TouchPad.bit(TouchPad.Y), 0.82f, 0.10f, 0.12f),
+            TouchPad.Control.button("skip", "SKIP", TouchPad.bit(TouchPad.BACK), 0.66f, 0.10f, 0.12f),
+        };
+    }
+
     /** Soft reset: the app starts again (the game has no way back to its title of its own). */
     private void softReset() {
         resetArmed = false;
@@ -62,7 +98,7 @@ public class GameActivity extends SDLActivity {
     }
 
     private void restart(int tries) {
-        if (hud != null) hud.dismiss();
+        closeHud();
         startActivity(new Intent(this, RestartActivity.class)
                 .putExtra(RestartActivity.EXTRA_PID, Process.myPid())
                 .putExtra(EXTRA_TRIES, tries)
@@ -150,6 +186,11 @@ public class GameActivity extends SDLActivity {
         // Only frames the window really drew are reported.
         getWindow().addOnFrameMetricsAvailableListener(frames, ui);
         hideBars();
+        if (!TouchPad.MODE_OFF.equals(TouchPad.mode(this))) {
+            touch = new TouchPad(this, touchControls());
+            addContentView(touch, new android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        }
     }
 
     @Override
@@ -163,25 +204,60 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onStop() {
         started = false;
-        if (hud != null) hud.dismiss();
-        hud = null;
+        closeHud();
         super.onStop();
     }
 
-    /** The tracker on the bottom screen (com.re2thor.hud), when there is one. */
-    private void showHud() {
-        if (hud != null) return;
-        Display bottom = HudPresentation.findDisplay(this, getDisplay());
-        if (bottom == null) { Log.i("re2", "no second screen: no tracker"); return; }
-        try {
-            hud = new HudPresentation(this, bottom, GameFiles.dir(this));
-            hud.setOnDismissListener(d -> { if (hud == d) hud = null; });
-            hud.show();
-            if (!trackerShown(this)) hide(hud);
-        } catch (WindowManager.InvalidDisplayException e) {
-            Log.w("re2", "tracker could not open on display " + bottom.getDisplayId(), e);
-            hud = null;
+    private void closeHud() {
+        if (hud != null) hud.dismiss();
+        hud = null;
+        if (miniMap != null) {
+            MiniMap.release(tracker, miniMap);
+            ((android.view.ViewGroup) miniMap.getParent()).removeView(miniMap);
+            miniMap = null;
         }
+        if (tracker != null) tracker.stop();
+    }
+
+    /** The tracker (com.re2thor.hud): on the bottom screen when there is one, and as the
+     *  mini-map over the game when MINI MAP asks for it. Both are fed by one Tracker. */
+    private void showHud() {
+        if (hud != null || miniMap != null) return;
+        Display bottom = HudPresentation.findDisplay(this, getDisplay());
+        String mm = miniMapMode(this);
+        boolean mini = MINIMAP_ON.equals(mm) || (MINIMAP_AUTO.equals(mm) && bottom == null);
+        if (bottom == null && !mini) { Log.i("re2", "no second screen and no mini-map: no tracker"); return; }
+        if (tracker == null) tracker = new Tracker(GameFiles.dir(this));
+        tracker.start();
+        if (bottom != null) {
+            try {
+                hud = new HudPresentation(this, bottom, tracker);
+                hud.setOnDismissListener(d -> { if (hud == d) hud = null; });
+                hud.show();
+                if (!trackerShown(this)) hide(hud);
+            } catch (WindowManager.InvalidDisplayException e) {
+                Log.w("re2", "tracker could not open on display " + bottom.getDisplayId(), e);
+                hud = null;
+            }
+        }
+        if (mini) {
+            miniMap = MiniMap.create(this, tracker);
+            android.view.ViewGroup content = findViewById(android.R.id.content);
+            // over the touch controls (clear of them): a tap on the panel is the map's, the rest goes through
+            content.addView(miniMap, new android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
+    /** MINI MAP: the tracker's map over the game, in its top-left corner. AUTO when there is no
+     *  bottom screen, ON always, OFF never. */
+    public static final String PREF_MINIMAP = "minimap", MINIMAP_AUTO = "auto", MINIMAP_ON = "on", MINIMAP_OFF = "off";
+    public static final String[] MINIMAPS = { MINIMAP_AUTO, MINIMAP_ON, MINIMAP_OFF };
+
+    public static String miniMapMode(android.content.Context c) {
+        String m = c.getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE).getString(PREF_MINIMAP, MINIMAP_AUTO);
+        for (String s : MINIMAPS) if (s.equals(m)) return s;
+        return MINIMAP_AUTO;
     }
 
     public static boolean trackerShown(android.content.Context c) {

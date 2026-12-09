@@ -29,6 +29,7 @@ import android.widget.TextView;
 import com.re2thor.game.BuildConfig;
 import com.re2thor.game.GameActivity;
 import com.re2thor.game.GameFiles;
+import com.re2thor.game.TouchPad;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -261,6 +262,52 @@ public final class SetupActivity extends Activity {
                 () -> "Leon S. Kennedy's game (LeonU.exe).") : null;
         TextView c = claire ? menu.add("CLAIRE", () -> launch(GameActivity.EXE_CLAIRE),
                 () -> "Claire Redfield's game (ClaireU.exe).") : null;
+        TextView options = menu.add("OPTIONS", this::showOptions,
+                () -> "Picture, tracker, mini-map and touch controls.");
+        TextView again = menu.add("SET UP AGAIN", () -> {
+            startActivity(new Intent(this, SetupActivity.class).putExtra(EXTRA_SETUP, true));
+            finish();
+        }, () -> "Choose the game folder again.");
+        boolean first = true;
+        for (TextView t : new TextView[] { l, c, options, again }) {
+            if (t == null) continue;
+            if (first) { col.addView(t, gap); first = false; }
+            else if (t == options) {
+                LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+                g.topMargin = (int) (10 * dp);
+                col.addView(t, g);
+            } else col.addView(t);
+        }
+        addFooter(col);
+
+        // Behind the menu, from the game's own art gallery: the police station's main hall, and
+        // Leon and Claire at the sides, the one chosen lit (Gallery; plain black without them).
+        Backdrop bg = new Backdrop(this, 0.5f, true);
+        FrameLayout root = stage(bg, col);
+        bg.show(Gallery.hall(gameDir), true);
+        android.widget.ImageView leonFig = figure(root, l != null ? Gallery.figure(gameDir, Gallery.LEON) : null, false);
+        android.widget.ImageView claireFig = figure(root, c != null ? Gallery.figure(gameDir, Gallery.CLAIRE) : null, true);
+        menu.onSelect = t -> {
+            light(leonFig, t == l ? 1f : t == c ? 0.32f : 0.55f);
+            light(claireFig, t == c ? 1f : t == l ? 0.32f : 0.55f);
+        };
+        boolean lastClaire = c != null && GameActivity.EXE_CLAIRE.equals(prefs.getString(PREF_LAST, ""));
+        menu.select(backFromOptions ? menu.items.indexOf(options) : lastClaire && l != null ? 1 : 0);
+        backFromOptions = false;
+    }
+
+    /** Set when the options page goes back, so the menu comes back with OPTIONS chosen. */
+    private boolean backFromOptions;
+
+    /** The settings, on a page of their own under the menu. */
+    private void showOptions() {
+        float dp = dp();
+        menu = new Menu();
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        title(col, "OPTIONS");
+
         TextView picture = setting("PICTURE", GameActivity.PREF_ASPECT, GameActivity.ASPECTS,
                 new String[] { "STRETCH", "4 : 3", "ZOOM" }, new String[] {
                         "The whole picture, stretched to fill the screen.",
@@ -275,21 +322,37 @@ public final class SetupActivity extends Activity {
                 new String[] { "ON", "OFF" }, new String[] {
                         "The map, your condition and your items on the bottom screen.",
                         "The bottom screen stays black." });
-        TextView again = menu.add("SET UP AGAIN", () -> {
-            startActivity(new Intent(this, SetupActivity.class).putExtra(EXTRA_SETUP, true));
-            finish();
-        }, () -> "Choose the game folder again.");
-        boolean first = true;
-        for (TextView t : new TextView[] { l, c, picture, scaling, tracker, again }) {
-            if (t == null) continue;
-            if (first) { col.addView(t, gap); first = false; }
-            else if (t == picture) {
-                LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
-                g.topMargin = (int) (10 * dp);
-                col.addView(t, g);
-            } else col.addView(t);
-        }
+        TextView mini = setting("MINI MAP", GameActivity.PREF_MINIMAP, GameActivity.MINIMAPS,
+                new String[] { "AUTO", "ON", "OFF" }, new String[] {
+                        "The map over the game when the device has no second screen.",
+                        "The map in the top-left corner of the game. Tap it to make it bigger.",
+                        "No map over the game." });
+        TextView touch = setting("TOUCH", TouchPad.PREF_MODE, TouchPad.MODES,
+                new String[] { "AUTO", "ON", "OFF" }, new String[] {
+                        "On-screen controls when no controller is connected.",
+                        "On-screen controls always. The gear at the top changes their layout.",
+                        "No on-screen controls." });
+        Runnable back = () -> { backFromOptions = true; showMenu(); };
+        TextView done = menu.add("BACK", back, () -> "Back to the games.");
+        menu.back = back;
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2);
+        gap.topMargin = (int) (20 * dp);
+        col.addView(picture, gap);
+        for (TextView t : new TextView[] { scaling, tracker, mini, touch }) col.addView(t);
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+        g.topMargin = (int) (10 * dp);
+        col.addView(done, g);
+        addFooter(col);
 
+        Backdrop bg = new Backdrop(this, 0.5f, true);
+        stage(bg, col);
+        bg.show(Gallery.hall(gameDir), true);
+        menu.select(0);
+    }
+
+    /** The help line under the menu and the keys it takes. */
+    private void addFooter(LinearLayout col) {
+        float dp = dp();
         TextView help = text(13, PALE);
         help.setPadding(0, (int) (14 * dp), 0, (int) (4 * dp));
         help.setMinLines(1);
@@ -298,22 +361,9 @@ public final class SetupActivity extends Activity {
 
         TextView keys = text(11, DIM);
         keys.setLetterSpacing(0.15f);
-        keys.setText("▲ ▼  MOVE      ◀ ▶  CHANGE      Ⓐ  SELECT");
+        keys.setText(menu.back != null ? "▲ ▼  MOVE      ◀ ▶  CHANGE      Ⓐ  SELECT      Ⓑ  BACK"
+                : "▲ ▼  MOVE      Ⓐ  SELECT");
         col.addView(keys);
-
-        // Behind the menu, from the game's own art gallery: the police station's main hall, and
-        // Leon and Claire at the sides, the one chosen lit (Gallery; plain black without them).
-        Backdrop bg = new Backdrop(this, 0.5f, true);
-        FrameLayout root = stage(bg, col);
-        bg.show(Gallery.hall(gameDir), true);
-        android.widget.ImageView leonFig = figure(root, l != null ? Gallery.figure(gameDir, Gallery.LEON) : null, false);
-        android.widget.ImageView claireFig = figure(root, c != null ? Gallery.figure(gameDir, Gallery.CLAIRE) : null, true);
-        menu.onSelect = t -> {
-            light(leonFig, t == l ? 1f : t == c ? 0.32f : 0.55f);
-            light(claireFig, t == c ? 1f : t == l ? 0.32f : 0.55f);
-        };
-        boolean lastClaire = c != null && GameActivity.EXE_CLAIRE.equals(prefs.getString(PREF_LAST, ""));
-        menu.select(lastClaire && l != null ? 1 : 0);
     }
 
     /** A character's picture standing at one side of the start screen, under the menu; null when
@@ -391,6 +441,8 @@ public final class SetupActivity extends Activity {
         private final Map<TextView, java.util.function.IntConsumer> sides = new java.util.HashMap<>();
         private final Map<TextView, java.util.function.Supplier<String>> labels = new java.util.HashMap<>();
         TextView help;
+        /** B (or Back) on a page under the menu: back to it. Null on the menu itself. */
+        Runnable back;
         private int sel = -1;
         private android.animation.ObjectAnimator pulse;
 
@@ -475,6 +527,11 @@ public final class SetupActivity extends Activity {
                 case KeyEvent.KEYCODE_ENTER:
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                     if (!down && sel >= 0 && usable(sel)) takes.get(sel).run();
+                    return true;
+                case KeyEvent.KEYCODE_BUTTON_B:
+                case KeyEvent.KEYCODE_BACK:
+                    if (back == null || launching) return false;
+                    if (!down) back.run();
                     return true;
                 default:
                     return false;

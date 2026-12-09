@@ -28,10 +28,15 @@ far it runs and what is left.
 - The movies, with their pictures (Intel Indeo 5).
 - Saving at a typewriter and loading, with the save lists' text.
 - Soft reset: hold Select + Start for 2 s.
-- Picture options on the start screen: PICTURE (stretch, 4:3, zoom) and SCALING (sharp,
-  smooth, crt). The game draws at 320x240, so that is all the detail there is to scale.
+- Picture options under OPTIONS on the start screen: PICTURE (stretch, 4:3, zoom) and
+  SCALING (sharp, smooth, crt). The game draws at 320x240, so that is all the detail there is
+  to scale.
 - A tracker on the Thor's bottom screen, in the same design as RE3's (see below). TRACKER OFF
-  on the start screen leaves the bottom screen black.
+  in OPTIONS leaves the bottom screen black.
+- A mini-map for a device with one screen: the floor map and the room's name in the game's
+  top-left corner, while you are in play (not over the map, the status screen, a door or an
+  event). A tap makes it bigger, another smaller again. MINI MAP in OPTIONS: AUTO (the
+  default) shows it when there is no second screen, ON always, OFF never.
 - A public APK that builds the game on the phone (see below).
 
 ## The tracker
@@ -85,6 +90,13 @@ Quick turn, as in RE3: back and dash together (down, then B or X) turn you round
 such move; the pad adds it. `RE2_QUICKTURN=0` in `re2.env` turns it off.
 
 `RE2_PADMAP` in `re2.env` changes it (see the top of `runtime/host/re2_pad.c`).
+
+Without a controller there are touch controls: a stick and ACTION, RUN, AIM, AIM FIRE (aims,
+then fires while held), MAP, ITEMS and SKIP (a movie). They press the same buttons as the
+pad, so the quick turn works too (stick down, then RUN). TOUCH in OPTIONS: AUTO (the
+default) shows them while no controller is connected (a touch brings them back, a controller
+button hides them), ON always, OFF never. The gear at the top opens the layout editor: drag a
+control to move it, SMALLER and BIGGER resize it.
 
 ## Putting the game on the device
 
