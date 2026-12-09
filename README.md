@@ -1,5 +1,7 @@
 # re2-recomp
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Static recompilation of the 1998 PC Resident Evil 2 (GOG release) to native code, as an Android
 app for the AYN Thor. A sibling of [re3-recomp](https://github.com/RetroWave64/re3-recomp): RE3
 runs on RE2's engine, so most of it carries over.
