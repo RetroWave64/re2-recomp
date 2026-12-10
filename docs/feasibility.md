@@ -282,3 +282,14 @@ screen), `RE2_DUMP_SEC=every` (surfaces every 2 s), `RE2_MEMDUMP=<va>,<bytes>` (
 every 2 s, with `RE2_WATCH`); `HLE_DDTRACE` now also lists each kind of Blt, BltFast and
 Lock once. `tools/snap.sh` pulls the log and a screenshot without restarting (pull binary
 files with `adb exec-out`, not `adb shell`, which turns `\n` into `\r\n`).
+
+## 2026-12-10: frame counter, item tracking on the map, the status page, faster layers
+
+- PERFORMANCE in OPTIONS shows a frame counter (`runtime/host/re2_perf.c`, `PerfOverlay.java`;
+  the frame hook is `patches/pcrecomp-0013`). QUICK TURN in OPTIONS turns quick turn off.
+- The map colours a room red while an item is still in it and green once it is empty
+  (`RoomItems.java` reads the item spots from `Pl0/Rdu` and `Pl1/Rdu`); you are a green arrow.
+- TRACKER STATUS lays the bottom screen out as the game's status screen (see the README).
+- `patches/pcrecomp-0014` is RE3's fire-and-explosion fix (see re3-recomp's notes): flat,
+  depthless texture layers draw in integers, 3-5 times faster. RE2's scenes use depth and draw
+  in about 1 ms, so it changes little here; the load screen and Leon's Dark Room drew correctly.
