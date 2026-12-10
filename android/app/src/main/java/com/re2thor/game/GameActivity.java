@@ -183,17 +183,29 @@ public class GameActivity extends SDLActivity {
     /** The start screen's picture settings (SharedPreferences "start"). */
     public static final String PREFS = "start", PREF_ASPECT = "aspect", PREF_SCALE = "scale";
     public static final String[] ASPECTS = { "stretch", "4:3", "zoom" }, SCALES = { "sharp", "smooth", "crt" };
-    /** The TRACKER setting: off leaves the bottom screen black. */
-    public static final String PREF_TRACKER = "tracker", TRACKER_OFF = "off";
-    public static final String[] TRACKERS = { "on", TRACKER_OFF };
+    /** The TRACKER setting: the map page ("on", as it was stored before STATUS), the status page,
+     *  or off, which leaves the bottom screen black. */
+    public static final String PREF_TRACKER = "tracker", TRACKER_STATUS = "status", TRACKER_OFF = "off";
+    public static final String[] TRACKERS = { "on", TRACKER_STATUS, TRACKER_OFF };
 
-    /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT and RE2_SCALE. */
+    static boolean trackerStatus(android.content.Context c) {
+        return TRACKER_STATUS.equals(c.getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE)
+                .getString(PREF_TRACKER, TRACKERS[0]));
+    }
+
+    /** QUICK TURN: back and dash together turn the player round (re2_pad.c). On by default. */
+    public static final String PREF_QUICKTURN = "quickturn";
+    public static final String[] QUICKTURNS = { "on", "off" };
+
+    /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT and RE2_SCALE
+     *  and QUICK TURN as RE2_QUICKTURN (re2.env still has the last word). */
     @Override
     protected String[] getArguments() {
         android.content.SharedPreferences p = getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE);
         return new String[] { exe(),
                 "RE2_ASPECT=" + p.getString(PREF_ASPECT, ASPECTS[0]),
-                "RE2_SCALE=" + p.getString(PREF_SCALE, SCALES[0]) };
+                "RE2_SCALE=" + p.getString(PREF_SCALE, SCALES[0]),
+                "RE2_QUICKTURN=" + ("off".equals(p.getString(PREF_QUICKTURN, QUICKTURNS[0])) ? "0" : "1") };
     }
 
     @Override
@@ -214,6 +226,10 @@ public class GameActivity extends SDLActivity {
             addContentView(touch, new android.view.ViewGroup.LayoutParams(
                     android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        if (perfShown(this))
+            addContentView(new PerfOverlay(this), new android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP | android.view.Gravity.END));
     }
 
     @Override
@@ -254,7 +270,7 @@ public class GameActivity extends SDLActivity {
         tracker.start();
         if (bottom != null) {
             try {
-                hud = new HudPresentation(this, bottom, tracker);
+                hud = new HudPresentation(this, bottom, tracker, trackerStatus(this));
                 hud.setOnDismissListener(d -> { if (hud == d) hud = null; });
                 hud.show();
                 if (!trackerShown(this)) hide(hud);
@@ -281,6 +297,14 @@ public class GameActivity extends SDLActivity {
         String m = c.getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE).getString(PREF_MINIMAP, MINIMAP_AUTO);
         for (String s : MINIMAPS) if (s.equals(m)) return s;
         return MINIMAP_AUTO;
+    }
+
+    /** PERFORMANCE: the frame rate over the game (PerfOverlay). Off by default. */
+    public static final String PREF_PERF = "perf";
+    public static final String[] PERFS = { "off", "on" };
+
+    public static boolean perfShown(android.content.Context c) {
+        return "on".equals(c.getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE).getString(PREF_PERF, "off"));
     }
 
     public static boolean trackerShown(android.content.Context c) {

@@ -319,8 +319,9 @@ public final class SetupActivity extends Activity {
                         "Softened, without visible pixels.",
                         "Crisp, with the lines of an old television." });
         TextView tracker = setting("TRACKER", GameActivity.PREF_TRACKER, GameActivity.TRACKERS,
-                new String[] { "ON", "OFF" }, new String[] {
+                new String[] { "MAP", "STATUS", "OFF" }, new String[] {
                         "The map, your condition and your items on the bottom screen.",
+                        "The bottom screen as the status screen: your condition, weapon and items. MAP turns it to the map.",
                         "The bottom screen stays black." });
         TextView mini = setting("MINI MAP", GameActivity.PREF_MINIMAP, GameActivity.MINIMAPS,
                 new String[] { "AUTO", "ON", "OFF" }, new String[] {
@@ -332,13 +333,33 @@ public final class SetupActivity extends Activity {
                         "On-screen controls when no controller is connected.",
                         "On-screen controls always. The gear at the top changes their layout.",
                         "No on-screen controls." });
+        TextView quick = setting("QUICK TURN", GameActivity.PREF_QUICKTURN, GameActivity.QUICKTURNS,
+                new String[] { "ON", "OFF" }, new String[] {
+                        "Back and run together turn you round, as in RE3.",
+                        "No quick turn: back and run walk you backwards, as in the original game." });
+        TextView perf = setting("PERFORMANCE", GameActivity.PREF_PERF, GameActivity.PERFS,
+                new String[] { "OFF", "ON" }, new String[] {
+                        "No frame counter over the game.",
+                        "Frames a second and frame times in the top-right corner. The game runs at 30 (33 ms a frame)." });
         Runnable back = () -> { backFromOptions = true; showMenu(); };
         TextView done = menu.add("BACK", back, () -> "Back to the games.");
         menu.back = back;
+        // The settings on a dark panel, names on the left and values lined up on the right.
+        TextView[] rows = { picture, scaling, tracker, mini, touch, quick, perf };
+        int w = 0;
+        for (TextView t : rows) w = Math.max(w, ((OptionRow) t).need(48 * dp));
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (10 * dp);
+        panel.setPadding(pad, pad, pad, pad);
+        android.graphics.drawable.GradientDrawable shade = new android.graphics.drawable.GradientDrawable();
+        shade.setColor(0xB0000000);
+        shade.setCornerRadius(12 * dp);
+        panel.setBackground(shade);
+        for (TextView t : rows) panel.addView(t, new LinearLayout.LayoutParams(w, -2));
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-2, -2);
-        gap.topMargin = (int) (20 * dp);
-        col.addView(picture, gap);
-        for (TextView t : new TextView[] { scaling, tracker, mini, touch }) col.addView(t);
+        gap.topMargin = (int) (18 * dp);
+        col.addView(panel, gap);
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
         g.topMargin = (int) (10 * dp);
         col.addView(done, g);
@@ -422,8 +443,15 @@ public final class SetupActivity extends Activity {
             prefs.edit().putString(pref, values[(at.getAsInt() + d + values.length) % values.length]).apply();
             menu.refresh();
         };
-        TextView t = menu.add("", () -> step.accept(1), () -> helps[at.getAsInt()]);
-        menu.side(t, step, () -> name + "   " + shown[at.getAsInt()]);
+        float dp = dp();
+        OptionRow t = new OptionRow(this, name, () -> shown[at.getAsInt()], shown, PALE, 0x48C0141C);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        t.setTextColor(DIM);
+        t.setTypeface(SERIF);
+        t.setLetterSpacing(0.12f);
+        t.setPadding((int) (20 * dp), (int) (3 * dp), (int) (20 * dp), (int) (3 * dp));
+        menu.add(t, () -> step.accept(1), () -> helps[at.getAsInt()]);
+        menu.side(t, step, null);
         return t;
     }
 
@@ -453,6 +481,11 @@ public final class SetupActivity extends Activity {
             t.setLetterSpacing(0.2f);
             t.setText(label);
             t.setPadding((int) (24 * dp), (int) (3 * dp), (int) (24 * dp), (int) (3 * dp));
+            return add(t, take, helpText);
+        }
+
+        /** An item made elsewhere (an OptionRow). */
+        TextView add(TextView t, Runnable take, java.util.function.Supplier<String> helpText) {
             int i = items.size();
             t.setOnClickListener(v -> { if (usable(i)) { select(i); take.run(); } });
             t.setFocusable(false);
@@ -466,6 +499,7 @@ public final class SetupActivity extends Activity {
         /** A setting: left and right step it, and its label shows the value. */
         void side(TextView t, java.util.function.IntConsumer step, java.util.function.Supplier<String> label) {
             sides.put(t, step);
+            if (label == null) return;                   // an OptionRow draws its own value
             labels.put(t, label);
             t.setText(label.get());
         }
@@ -494,6 +528,7 @@ public final class SetupActivity extends Activity {
                 t.setTextColor(on ? Color.WHITE : t.isEnabled() ? DIM : 0xFF4A4644);
                 t.setShadowLayer(on ? 14 * dp : 4 * dp, 0, 0, on ? GLOW : 0xFF000000);
                 t.setAlpha(1f);
+                if (t instanceof OptionRow) ((OptionRow) t).setChosen(on);
             }
             if (pulse != null) pulse.cancel();
             if (sel >= 0 && items.get(sel).isEnabled()) {

@@ -32,8 +32,9 @@ far it runs and what is left.
 - Picture options under OPTIONS on the start screen: PICTURE (stretch, 4:3, zoom) and
   SCALING (sharp, smooth, crt). The game draws at 320x240, so that is all the detail there is
   to scale.
-- A tracker on the Thor's bottom screen, in the same design as RE3's (see below). TRACKER OFF
-  in OPTIONS leaves the bottom screen black.
+- A tracker on the Thor's bottom screen, in the same design as RE3's (see below). TRACKER in
+  OPTIONS: MAP (the default) opens it on the map, STATUS on a page laid out as the game's
+  status screen, OFF leaves the bottom screen black.
 - A mini-map for a device with one screen: the floor map and the room's name in the game's
   top-left corner, while you are in play (not over the map, the status screen, a door or an
   event). A tap makes it bigger, another smaller again. MINI MAP in OPTIONS: AUTO (the
@@ -42,18 +43,34 @@ far it runs and what is left.
   pauses and asks: BACK TO THE MENU returns to the start screen (in the Collection, its
   menu) without closing the app; KEEP PLAYING (or B) carries on. A movie paused this way
   keeps its sound in step.
+- A frame counter: PERFORMANCE ON in OPTIONS shows, in the top-right corner, the frames a
+  second, the average and longest time between frames (ms) and the drawing time a frame.
+  The game runs at 30 frames a second (33 ms a frame); its movies at 15.
 - A public APK that builds the game on the phone (see below).
 
 ## The tracker
 
 The bottom screen shows the game's own floor map, read from the running game: the rooms the
 game's map screen would show (the ones you have been in, and the rest of a floor once you have
-picked up its map), coloured as RE3's tracker colours its map, with you as the map screen's own green arrow and
+picked up its map), coloured as RE3's tracker colours its map, with you as a green arrow (facing as the map screen's own does) and
 the doors of the rooms you have been in marked red while locked and yellow once they open. Under
 it are the floor's name and the room, your condition with the status screen's heartbeat, and the
 weapon in hand with its rounds and spare ammo. Drag and pinch the map; double-tap (or the
 top-right button) to make it fill the screen. The top-left button switches to your items; a
 long-press on one shows its name as the game writes it.
+
+A room you have been in is red while an item is still in it and green once it is empty. The
+tracker reads each room's item spots from its scripts (`Pl0/Rdu`, `Pl1/Rdu`), with the
+conditions they are placed under (Leon's or Claire's second scenario, the difficulty), and the
+game's own flags for the items picked up, so an item meant for another scenario doesn't keep
+a room red.
+
+TRACKER STATUS lays the bottom screen out as the game's status screen: your face (the status
+screen's own picture), your condition with the heartbeat and the weapon in hand across the
+top, the item grid under them, then EQUIP, USE, COMBINE and SORT, and a bar with the chosen
+item's name (the room's when none is chosen) and MAP, which turns the page to the map and its
+corner button back. A tap chooses a slot; COMBINE then combines it with the next slot tapped.
+It shows Leon's or Claire's face also while you play Ada or Sherry.
 
 Tap a weapon to equip it or a healing item to use it; drag one item onto another to combine
 them (reload, merge ammo, mix herbs, change grenade rounds) or, where they don't combine, to
@@ -92,7 +109,8 @@ them), laid out as on the PlayStation:
 | right stick click | options |
 
 Quick turn, as in RE3: back and dash together (down, then B or X) turn you round. RE2 has no
-such move; the pad adds it. `RE2_QUICKTURN=0` in `re2.env` turns it off.
+such move; the pad adds it. QUICK TURN OFF in OPTIONS turns it off (so does
+`RE2_QUICKTURN=0` in `re2.env`).
 
 `RE2_PADMAP` in `re2.env` changes it (see the top of `runtime/host/re2_pad.c`).
 

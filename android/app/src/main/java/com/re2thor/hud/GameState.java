@@ -25,6 +25,9 @@ final class GameState {
     byte[] visited = new byte[0], roomState = new byte[0], found = new byte[0];
     /** The game's bit array of doors unlocked, by a door's lock byte (& 0x3F). */
     byte[] locks = new byte[0];
+    /** The script's flag groups re2_hud.c sends (those rooms test before placing an item, and 8:
+     *  the items picked up), by group number. */
+    final java.util.Map<Integer, byte[]> flags = new java.util.HashMap<>();
     /** The game has unpacked its floor maps into tracker/ in the game folder. */
     boolean exported;
     /** The last tracker action the game answered: its number and outcome (ACT_*). */
@@ -71,8 +74,24 @@ final class GameState {
         s.roomState = bytes(o.optString("state", ""));
         s.found = bytes(o.optString("found", ""));
         s.locks = bytes(o.optString("locks", ""));
+        JSONObject fl = o.optJSONObject("flags");
+        if (fl != null)
+            for (java.util.Iterator<String> it = fl.keys(); it.hasNext(); ) {
+                String g = it.next();
+                s.flags.put(Integer.parseInt(g), bytes(fl.getString(g)));
+            }
         return s;
     }
+
+    /** Script flag n of a group (as ck tests it), or null when that group wasn't sent. */
+    Boolean flag(int group, int n) {
+        byte[] b = flags.get(group);
+        if (b == null || n < 0 || ((n >> 5) * 4 + 3) >= b.length) return null;
+        return bit(b, n);
+    }
+
+    /** An item spot's item has been picked up (its flag in group 8). */
+    boolean itemTaken(int flag) { return Boolean.TRUE.equals(flag(8, flag)); }
 
     private static byte[] bytes(String hex) {
         byte[] b = new byte[hex.length() / 2];

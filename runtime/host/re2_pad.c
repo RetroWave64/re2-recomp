@@ -191,6 +191,7 @@ void re2_pad_init(void) {
     g_trace = getenv("RE2_PADTRACE") != NULL;
     const char *qt = getenv("RE2_QUICKTURN");
     if (qt && *qt == '0') g_quickturn = 0;
+    fprintf(stderr, "[pad] quick turn %s\n", g_quickturn ? "on" : "off");
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) { fprintf(stderr, "[pad] SDL: %s\n", SDL_GetError()); return; }
     open_pads();
     hle_screen_poll_hook = pad_poll;

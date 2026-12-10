@@ -87,6 +87,7 @@ static const addrs_t *g_a = &k_leon;
 #define A_PLFLAGS  (g_a->px + 0x11C)     /* u16 the player's condition flags */
 #define A_SPRAYS   (g_a->stage - 0x15A)  /* u16 first aid sprays used (a saved statistic) */
 #define A_ITEMREC  0x547EA8u             /* 8 bytes an item: stack max, -, -, mix count, u32 mix list (both exes) */
+#define A_FLAGTAB  0x5451F0u             /* the script's flag groups (ck/set): a pointer each (both exes; 8 items picked up = stage + 0xA0, 9 rooms seen = A_VISITED) */
 #define N_SLOTS    10
 #define N_MAPS     20
 #define MAPS_VERSION 2                   /* maps.json: 2 adds each floor's room ids */
@@ -156,13 +157,22 @@ static int snapshot(char *out, int cap) {
     if (n < cap) n += hex(out + n, cap - n, A_FOUND, 4);
     if (n < cap) n += snprintf(out + n, cap - n, "\",\"locks\":\"");
     if (n < cap) n += hex(out + n, cap - n, A_LOCKS, 8);
-    if (n < cap) n += snprintf(out + n, cap - n, "\",\"exported\":%d}", g_exported);
+    /* The script's flag groups the rooms test before placing an item, and group 8, the items
+     * picked up (an item spot's flag): each found through the game's own table (A_FLAGTAB). */
+    static const int groups[] = { 0, 1, 3, 4, 6, 7, 8, 34 };
+    if (n < cap) n += snprintf(out + n, cap - n, "\",\"flags\":{");
+    for (int i = 0; i < (int)(sizeof groups / sizeof groups[0]) && n < cap; i++) {
+        n += snprintf(out + n, cap - n, "%s\"%d\":\"", i ? "," : "", groups[i]);
+        if (n < cap) n += hex(out + n, cap - n, MEM32(A_FLAGTAB + 4u * (uint32_t)groups[i]), groups[i] == 8 ? 80 : 32);
+        if (n < cap) n += snprintf(out + n, cap - n, "\"");
+    }
+    if (n < cap) n += snprintf(out + n, cap - n, "},\"exported\":%d}", g_exported);
     return n;
 }
 
 JNIEXPORT jstring JNICALL Java_com_re2thor_hud_NativeState_snapshot(JNIEnv *env, jclass cls) {
     (void)cls;
-    char buf[2048];
+    char buf[4096];
     snapshot(buf, sizeof buf);
     return (*env)->NewStringUTF(env, buf);
 }

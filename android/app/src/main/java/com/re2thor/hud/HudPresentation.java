@@ -31,9 +31,13 @@ public final class HudPresentation extends Presentation {
         return fallback;
     }
 
-    public HudPresentation(Context outer, Display display, Tracker tracker) {
+    private final boolean statusPage;
+
+    /** statusPage: opens on the status page (TRACKER STATUS) instead of the map. */
+    public HudPresentation(Context outer, Display display, Tracker tracker, boolean statusPage) {
         super(outer, display);
         this.tracker = tracker;
+        this.statusPage = statusPage;
     }
 
     @Override
@@ -42,6 +46,7 @@ public final class HudPresentation extends Presentation {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         view = new HudView(getContext());
+        view.setStatusLayout(statusPage);
         setContentView(view);
     }
 

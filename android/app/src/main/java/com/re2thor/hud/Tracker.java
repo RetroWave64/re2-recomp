@@ -68,7 +68,7 @@ public final class Tracker {
     void attach(HudView v) {
         views.add(v);
         v.setItems(new File(gameDir, "Common/Datu/itemall.bin"));
-        v.setArrows(new File(gameDir, "Common/Datu/st0_pl.tim"));
+        v.setFaces(new File(gameDir, "Common/Datu"));
         v.setGameMap(gameMap);
     }
 

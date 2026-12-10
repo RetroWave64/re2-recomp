@@ -41,6 +41,31 @@ final class GameMap {
         /** The doors of each room entry, per character (0 Leon, 1 Claire); read when first wanted. */
         @SuppressWarnings("unchecked")
         private final List<Door>[][] doors = new List[2][];
+        /** The item spots of each room entry, per character; read when first wanted. */
+        @SuppressWarnings("unchecked")
+        private final List<RoomItems.Spot>[][] items = new List[2][];
+    }
+
+    /** The item spots of room entry e of floor f in Leon's or Claire's game (RoomItems), from
+     *  its room files. */
+    List<RoomItems.Spot> items(Floor f, int e, boolean claire) {
+        int who = claire ? 1 : 0;
+        if (f.items[who] == null) {
+            @SuppressWarnings("unchecked")
+            List<RoomItems.Spot>[] all = new List[f.rooms.length];
+            for (int i = 0; i < all.length; i++) all[i] = new java.util.ArrayList<>();
+            for (int[] id : f.ids) {
+                if (id[2] < 0 || id[2] >= all.length) continue;
+                File rdt = new File(gameDir, String.format("Pl%d/Rdu/ROOM%X%02X%d.RDT", who, id[0] + 1, id[1], who));
+                try (FileInputStream in = new FileInputStream(rdt)) {
+                    all[id[2]].addAll(RoomItems.read(Io.readAll(in)));
+                } catch (Exception ignored) {
+                    // no such room for this character: no items
+                }
+            }
+            f.items[who] = all;
+        }
+        return e >= 0 && e < f.items[who].length ? f.items[who][e] : java.util.Collections.emptyList();
     }
 
     /** A door of a room, on the map: its middle in map pixels, which way it lies, its lock. */
