@@ -19,6 +19,15 @@ copy of the game.
 **Status: early.** See [docs/feasibility.md](docs/feasibility.md) for what the exes use, how
 far it runs and what is left.
 
+## Download
+
+[Releases](https://github.com/RetroWave64/re2-recomp/releases) has `re2-recomp-<version>.apk`, "RE2
+(builds on device)": the app without any of the game in it. Install it on an arm64 Android 11+
+device (made for the AYN Thor), then choose your GOG game folder as described in
+[Putting the game on the device](#putting-the-game-on-the-device). The app copies the game
+files and recompiles your own LeonU.exe and ClaireU.exe on the device, once: a few minutes
+each on the Thor.
+
 ## What it is
 
 - `LeonU.exe` and `ClaireU.exe` (Leon's and Claire's discs) each recompiled to native ARM64 code,
