@@ -1,0 +1,15 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "re2-recomp",
+  "repo": "RetroWave64/re2-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your GOG Resident Evil 2 folder (the one with LeonU.exe and ClaireU.exe).",
+      "help": "The whole installed game folder from GOG, copied to the device. The app recompiles your own LeonU.exe and ClaireU.exe on the device.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "LeonU.exe" }
+    }
+  ]
+}
