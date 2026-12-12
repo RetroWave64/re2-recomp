@@ -193,18 +193,24 @@ public class GameActivity extends SDLActivity {
                 .getString(PREF_TRACKER, TRACKERS[0]));
     }
 
+    /** RESOLUTION: Direct3D drawn 1 to 4 times the game's 320x240 on the GPU (re2_gles.c,
+     *  RE2_RESOLUTION; pcrecomp patch 0016). The game's own size by default. */
+    public static final String PREF_RESOLUTION = "resolution";
+    public static final String[] RESOLUTIONS = { "1", "2", "3", "4" };
+
     /** QUICK TURN: back and dash together turn the player round (re2_pad.c). On by default. */
     public static final String PREF_QUICKTURN = "quickturn";
     public static final String[] QUICKTURNS = { "on", "off" };
 
-    /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT and RE2_SCALE
-     *  and QUICK TURN as RE2_QUICKTURN (re2.env still has the last word). */
+    /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT, RE2_SCALE and
+     *  RE2_RESOLUTION and QUICK TURN as RE2_QUICKTURN (re2.env still has the last word). */
     @Override
     protected String[] getArguments() {
         android.content.SharedPreferences p = getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE);
         return new String[] { exe(),
                 "RE2_ASPECT=" + p.getString(PREF_ASPECT, ASPECTS[0]),
                 "RE2_SCALE=" + p.getString(PREF_SCALE, SCALES[0]),
+                "RE2_RESOLUTION=" + p.getString(PREF_RESOLUTION, RESOLUTIONS[0]),
                 "RE2_QUICKTURN=" + ("off".equals(p.getString(PREF_QUICKTURN, QUICKTURNS[0])) ? "0" : "1") };
     }
 

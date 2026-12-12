@@ -318,6 +318,15 @@ public final class SetupActivity extends Activity {
                         "Crisp pixels, evenly sized.",
                         "Softened, without visible pixels.",
                         "Crisp, with the lines of an old television." });
+        TextView resolution = setting("RESOLUTION", GameActivity.PREF_RESOLUTION, GameActivity.RESOLUTIONS,
+                new String[] { "ORIGINAL", "2×  640 × 480", "3×  960 × 720", "4×  1280 × 960" }, new String[] {
+                        "Models and effects drawn at the game's own 320 × 240.",
+                        "Models and effects drawn at twice the size: smoother edges and finer detail. "
+                                + "The work is the GPU's; backgrounds stay as they were made.",
+                        "Models and effects at three times the size: smoother still. "
+                                + "The work is the GPU's; backgrounds stay as they were made.",
+                        "Models and effects at four times the size: the smoothest edges. "
+                                + "The GPU works hardest; backgrounds stay as they were made." });
         TextView tracker = setting("TRACKER", GameActivity.PREF_TRACKER, GameActivity.TRACKERS,
                 new String[] { "MAP", "STATUS", "OFF" }, new String[] {
                         "The map, your condition and your items on the bottom screen.",
@@ -345,7 +354,7 @@ public final class SetupActivity extends Activity {
         TextView done = menu.add("BACK", back, () -> "Back to the games.");
         menu.back = back;
         // The settings on a dark panel, names on the left and values lined up on the right.
-        TextView[] rows = { picture, scaling, tracker, mini, touch, quick, perf };
+        TextView[] rows = { picture, scaling, resolution, tracker, mini, touch, quick, perf };
         int w = 0;
         for (TextView t : rows) w = Math.max(w, ((OptionRow) t).need(48 * dp));
         LinearLayout panel = new LinearLayout(this);

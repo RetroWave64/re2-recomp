@@ -25,6 +25,7 @@
 extern const win32hle_shim re2_shims[], re2_diag_shims[], re2_early_shims[];   /* re2_shims.c */
 void re2_pad_init(void);                                                       /* re2_pad.c */
 void re2_movie_init(void);                                                     /* re2_movie.c */
+int re2_gles_start(int crop);                                                  /* re2_gles.c */
 void re2_hud_init(const char *dir, int claire);                                /* re2_hud.c */
 extern volatile int g_re2_booted;                                              /* re2_hud.c */
 
@@ -94,10 +95,13 @@ static void *game_thread(void *arg) {
     /* GOG's exe fixes Display Mode at 1: a 640x480 screen with the game's 320x240
      * picture blitted 1:1 in the middle (GOG's own ddraw.dll scales it up). Show
      * just that picture. RE2_CROP=0 in re2.env shows the whole screen. */
+    int crop;
     {
         const char *c = getenv("RE2_CROP");
-        if (!c || strcmp(c, "0")) hle_screen_crop(640, 480, 160, 120, 320, 240);
+        crop = !c || strcmp(c, "0");
+        if (crop) hle_screen_crop(640, 480, 160, 120, 320, 240);
     }
+    re2_gles_start(crop);                              /* Direct3D on the GPU (OpenGL ES 3), unless RE2_GPU=0 */
     /* The game shows each frame by a Blt of its 320x240 picture to the primary, never
      * a Flip, and runs as fast as it can: its timer then sees no time pass between
      * frames and fades and the title stall. Taken as a flip, the frame is paced (60

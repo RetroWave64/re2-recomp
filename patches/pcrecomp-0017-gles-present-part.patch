@@ -1,0 +1,104 @@
+diff --git a/runtime/win32hle/d3d_gles.c b/runtime/win32hle/d3d_gles.c
+index 63a2aae..92b5653 100644
+--- a/runtime/win32hle/d3d_gles.c
++++ b/runtime/win32hle/d3d_gles.c
+@@ -338,7 +338,7 @@ static void unpin(GLuint color) {
+ 
+ static GLuint g_prog, g_prog_blit, g_vao, g_vbo, g_blank, g_blank_key;
+ static GLuint g_prog_show, g_vao_none, g_smp_linear, g_smp_mip, g_small, g_small_fbo;
+-static GLint g_us_rect, g_us_tex;
++static GLint g_us_rect, g_us_tex, g_us_sub;
+ #define SMALL_W 24
+ #define SMALL_H 15
+ static GLint g_u_size, g_u_ps, g_u_a, g_u_b, g_u_c, g_u_d, g_u_tf, g_u_fogc;
+@@ -1027,7 +1027,12 @@ static void j_ready(void *v) {
+     a->ok = 1;
+ }
+ int hle_d3d_gles_present(surf_t *p, int x, int y, int w, int h, int out_w, int out_h, int smooth, int bars) {
++    return p ? hle_d3d_gles_present_part(p, 0, 0, p->w, p->h, x, y, w, h, out_w, out_h, smooth, bars) : 0;
++}
++int hle_d3d_gles_present_part(surf_t *p, int sx, int sy, int sw, int sh,
++                              int x, int y, int w, int h, int out_w, int out_h, int smooth, int bars) {
+     if (!p || !g_gl_on || !g_prog_show || w <= 0 || h <= 0 || out_w <= 0 || out_h <= 0) return 0;
++    if (sw <= 0 || sh <= 0 || sx < 0 || sy < 0 || sx + sw > p->w || sy + sh > p->h) sx = sy = 0, sw = p->w, sh = p->h;
+     a_ready a = { p, 0, NULL, 0 };
+     pthread_mutex_lock(&g_lock);
+     settle();
+@@ -1055,7 +1060,8 @@ int hle_d3d_gles_present(surf_t *p, int x, int y, int w, int h, int out_w, int o
+         /* Drawn S times the game's size: the texture's own size, and its
+          * smaller levels made for a picture shown smaller than that. */
+         float tw = (float)(p->w * S), th = (float)(p->h * S);
+-        int shrink = S > 1 && g_smp_mip && ((float)w < tw || (float)h < th);
++        float ux = (float)(sx * S), uy = (float)(sy * S), uw = (float)(sw * S), uh = (float)(sh * S);   /* the part shown */
++        int shrink = S > 1 && g_smp_mip && ((float)w < uw || (float)h < uh);
+         if (S > 1 && g_smp_mip) {
+             glBindTexture(GL_TEXTURE_2D, a.tex);
+             glGenerateMipmap(GL_TEXTURE_2D);
+@@ -1073,6 +1079,7 @@ int hle_d3d_gles_present(surf_t *p, int x, int y, int w, int h, int out_w, int o
+             glViewport(0, 0, SMALL_W, SMALL_H);
+             glUniform4f(g_us_rect, -1.f, -1.f, 1.f, 1.f);
+             glUniform4f(g_us_tex, tw, th, 1.f, 1.f);
++            glUniform4f(g_us_sub, ux, uy, uw, uh);
+             glBindTexture(GL_TEXTURE_2D, a.tex);
+             glBindSampler(0, smp_small);
+             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+@@ -1082,6 +1089,7 @@ int hle_d3d_gles_present(surf_t *p, int x, int y, int w, int h, int out_w, int o
+         if (bars) {                                      /* ...then over the whole screen, dark */
+             glUniform4f(g_us_rect, -1.f, 1.f, 1.f, -1.f);
+             glUniform4f(g_us_tex, (float)SMALL_W, (float)SMALL_H, 1.f, 90.f / 255.f);
++            glUniform4f(g_us_sub, 0.f, 0.f, (float)SMALL_W, (float)SMALL_H);
+             glBindTexture(GL_TEXTURE_2D, g_small);
+             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+         } else {
+@@ -1093,6 +1101,7 @@ int hle_d3d_gles_present(surf_t *p, int x, int y, int w, int h, int out_w, int o
+         /* sharp at k: k of the game's pixels; S of the texture's are one of them */
+         float k = smooth > 1 && !shrink ? (float)smooth / (float)S : 1.f;
+         glUniform4f(g_us_tex, tw, th, k > 1.f ? k : 1.f, 1.f);
++        glUniform4f(g_us_sub, ux, uy, uw, uh);
+         glBindTexture(GL_TEXTURE_2D, a.tex);             /* bound anew: what the other context drew is seen */
+         glBindSampler(0, shrink ? g_smp_mip : smooth ? g_smp_linear : 0);
+         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+@@ -1348,16 +1357,18 @@ static const char k_vs_show[] =
+ /* u_tex: the texture's size, k, and a gain. With a linear sampler, k is how
+  * many times each texel is repeated before the smoothing (1: plain bilinear;
+  * 2, 3: sharp texels with soft edges, as a nearest k-times picture scaled
+- * smoothly would be); with a nearest sampler it changes nothing. */
++ * smoothly would be); with a nearest sampler it changes nothing. u_sub: the
++ * part of the texture shown, in texels (left, top, width, height). */
+ static const char k_fs_show[] =
+     "#version 300 es\n"
+     "precision highp float;\n"
+     "uniform sampler2D u_src;\n"
+     "uniform vec4 u_tex;\n"
++    "uniform vec4 u_sub;\n"
+     "in vec2 v_uv;\n"
+     "out vec4 o_c;\n"
+     "void main() {\n"
+-    "    vec2 t = v_uv * u_tex.xy - 0.5;\n"
++    "    vec2 t = u_sub.xy + v_uv * u_sub.zw - 0.5;\n"
+     "    vec2 i = floor(t), f = t - i;\n"
+     "    f = clamp((f - 0.5) * u_tex.z + 0.5, 0.0, 1.0);\n"
+     "    o_c = vec4(texture(u_src, (i + f + 0.5) / u_tex.xy).rgb * u_tex.w, 1.0);\n"
+@@ -1429,6 +1440,7 @@ static void j_enable(void *v) {
+     if (g_prog_show) {
+         g_us_rect = glGetUniformLocation(g_prog_show, "u_rect");
+         g_us_tex = glGetUniformLocation(g_prog_show, "u_tex");
++        g_us_sub = glGetUniformLocation(g_prog_show, "u_sub");
+         glUseProgram(g_prog_show);
+         glUniform1i(glGetUniformLocation(g_prog_show, "u_src"), 0);
+         glGenSamplers(1, &g_smp_linear);                 /* (its vertex array is the presenter's context's: made there) */
+diff --git a/runtime/win32hle/d3d_gles.h b/runtime/win32hle/d3d_gles.h
+index 732b8a5..c9b6a39 100644
+--- a/runtime/win32hle/d3d_gles.h
++++ b/runtime/win32hle/d3d_gles.h
+@@ -48,6 +48,10 @@ extern int hle_d3d_gles_direct;
+ extern int (*hle_d3d_gles_present_enter)(void);
+ struct surf;
+ int hle_d3d_gles_present(struct surf *primary, int x, int y, int w, int h, int out_w, int out_h, int smooth, int bars);
++/* The same, showing only the sw by sh at sx, sy of the primary (in its own
++ * pixels: hle_screen_crop's part). A part outside it: all of it. */
++int hle_d3d_gles_present_part(struct surf *primary, int sx, int sy, int sw, int sh,
++                              int x, int y, int w, int h, int out_w, int out_h, int smooth, int bars);
+ 
+ /* For a test or a measurement: the renderer's context's pending OpenGL error
+  * (0: none); and everything asked of the GPU so far drawn. */

@@ -60,7 +60,8 @@ LIBS = ['libLLVM.so', 'libclang-cpp.so', 'libc++_shared.so', 'libffi.so', 'libz.
 PROGRAMS = {'libexe_clang.so': 'bin/clang-21', 'libexe_lld.so': 'bin/lld', 'libexe_python.so': 'bin/python3.14'}
 STDLIB_DROP = {'test', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', 'pydoc_data', '__pycache__',
                'site-packages', 'config-3.14-aarch64-linux-android'}
-LINK_STUBS = ['crtbegin_so.o', 'crtend_so.o', 'libc.so', 'libm.so', 'libdl.so', 'liblog.so', 'libandroid.so']
+LINK_STUBS = ['crtbegin_so.o', 'crtend_so.o', 'libc.so', 'libm.so', 'libdl.so', 'liblog.so', 'libandroid.so',
+              'libGLESv3.so', 'libEGL.so']
 # The runtime's objects in build/android/obj (tools/build_android.sh): never the game's own
 # (leon_*.o, claire_*.o).
 RUNTIME_PREFIXES = ('rt_', 'iv5_')

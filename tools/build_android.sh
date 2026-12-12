@@ -114,7 +114,7 @@ for game in leon claire; do
   fail=0
   for p in $pids; do wait "$p" || fail=1; done
   [ $fail = 0 ] || { echo "compile failed" >&2; exit 1; }
-  $CC -shared -o "$OUT/lib$game.so" $GOBJS $RT_OBJS -L"$OUT" -lSDL2 -llog -landroid -lm -Wl,--no-undefined
+  $CC -shared -o "$OUT/lib$game.so" $GOBJS $RT_OBJS -L"$OUT" -lSDL2 -lGLESv3 -lEGL -llog -landroid -lm -Wl,--no-undefined
   built=$((built + 1))
 done
 [ $built -gt 0 ] || { echo "nothing lifted: run tools/lift.py first" >&2; exit 1; }

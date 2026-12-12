@@ -1,0 +1,207 @@
+diff --git a/runtime/win32hle/d3d_gles.c b/runtime/win32hle/d3d_gles.c
+index 92b5653..820bc73 100644
+--- a/runtime/win32hle/d3d_gles.c
++++ b/runtime/win32hle/d3d_gles.c
+@@ -237,6 +237,9 @@ typedef struct {
+     size_t pbo_cap;
+     GLsync pending;                      /* ...under way while this is set */
+     uint32_t pending_epoch;
++    uint8_t *snap;                       /* drawn bigger: the pixels in memory when they last agreed with colour... */
++    size_t snap_cap;
++    int snap_ok;                         /* ...while this is set (no pass since) */
+ } grec_t;
+ 
+ /* ---- one thread draws ----
+@@ -337,6 +340,11 @@ static void unpin(GLuint color) {
+ }
+ 
+ static GLuint g_prog, g_prog_blit, g_vao, g_vbo, g_blank, g_blank_key;
++static GLuint g_prog_merge, g_vao_merge, g_mask;          /* drawn bigger: memory's changed pixels only (upload) */
++static GLint g_um_sc;
++static int g_mask_w, g_mask_h;
++static uint8_t *g_mbuf;
++static size_t g_mbuf_cap;
+ static GLuint g_prog_show, g_vao_none, g_smp_linear, g_smp_mip, g_small, g_small_fbo;
+ static GLint g_us_rect, g_us_tex, g_us_sub;
+ #define SMALL_W 24
+@@ -385,6 +393,7 @@ static void rec_free(grec_t *r) {
+     if (r->tex) glDeleteTextures(1, &r->tex);
+     if (r->key) glDeleteTextures(1, &r->key);
+     if (r->pbo) glDeleteBuffers(1, &r->pbo);
++    free(r->snap);
+ }
+ static void add_dirty(grec_t *r) {
+     if (r->dirty) return;
+@@ -561,6 +570,71 @@ static grec_t *zbuffer(surf_t *z) {
+     }
+     return r;
+ }
++/* Drawn bigger: the pixels in memory now, as the ones that agree with colour. */
++static void snap_keep(grec_t *r, const gpk_t *k) {
++    size_t n = (size_t)k->pitch * (size_t)k->h;
++    if (r->snap_cap < n) { free(r->snap); r->snap = (uint8_t *)malloc(n); r->snap_cap = r->snap ? n : 0; }
++    if (r->snap) memcpy(r->snap, r->s->px, n);
++    r->snap_ok = r->snap != NULL;
++}
++/* Memory's pixels (b: as RGBA8) up to a colour drawn S times bigger. Where
++ * they are as they were when colour last agreed with them (it came down, or
++ * went up), colour keeps its own S by S: a game that locks its picture after
++ * drawing, to change a little of it, keeps the detail of the rest. Changed
++ * pixels go up each S by S. */
++static void up_bigger(grec_t *r, const gpk_t *k, const uint32_t *b) {
++    int bytes = k->bpp / 8, changed = -1;
++    if (r->snap_ok && g_prog_merge) {
++        size_t n = (size_t)k->w * (size_t)k->h;
++        if (g_mbuf_cap < n) { free(g_mbuf); g_mbuf = (uint8_t *)malloc(n); g_mbuf_cap = g_mbuf ? n : 0; }
++        if (g_mbuf) {
++            changed = 0;
++            uint8_t *m = g_mbuf;
++            for (int y = 0; y < k->h; y++) {
++                const uint8_t *p = r->s->px + (size_t)y * (size_t)k->pitch, *q = r->snap + (size_t)y * (size_t)k->pitch;
++                if (!memcmp(p, q, (size_t)k->w * (size_t)bytes)) { memset(m, 0, (size_t)k->w); m += k->w; continue; }
++                for (int x = 0; x < k->w; x++, p += bytes, q += bytes) {
++                    int d = memcmp(p, q, (size_t)bytes) != 0;
++                    *m++ = d ? 255 : 0, changed += d;
++                }
++            }
++        }
++    }
++    T("up %dx%d %d bpp (surface %p), %d pixels changed\n", k->w, k->h, k->bpp, (void *)r->s, changed);
++    if (changed == 0) { snap_keep(r, k); return; }   /* nothing new: colour is as it was */
++    stage(k->w, k->h);
++    glActiveTexture(GL_TEXTURE0);
++    glBindTexture(GL_TEXTURE_2D, g_stg);
++    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, k->w, k->h, GL_RGBA, GL_UNSIGNED_BYTE, b);
++    glDisable(GL_SCISSOR_TEST);
++    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    if (changed < 0) {                                   /* all of it */
++        glBindFramebuffer(GL_READ_FRAMEBUFFER, g_stg_fbo);
++        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r->fbo);
++        glBlitFramebuffer(0, 0, k->w, k->h, 0, 0, k->w * S, k->h * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++    } else {
++        if (!g_mask || g_mask_w < k->w || g_mask_h < k->h) {
++            if (g_mask) glDeleteTextures(1, &g_mask);
++            g_mask_w = k->w > g_mask_w ? k->w : g_mask_w, g_mask_h = k->h > g_mask_h ? k->h : g_mask_h;
++            g_mask = new_tex(GL_R8, g_mask_w, g_mask_h);
++        }
++        glActiveTexture(GL_TEXTURE1);
++        glBindTexture(GL_TEXTURE_2D, g_mask);
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, k->w, k->h, GL_RED, GL_UNSIGNED_BYTE, g_mbuf);
++        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++        glBindFramebuffer(GL_FRAMEBUFFER, r->fbo);
++        glViewport(0, 0, k->w * S, k->h * S);
++        glDisable(GL_DEPTH_TEST);
++        glDisable(GL_BLEND);
++        glUseProgram(g_prog_merge);
++        glUniform1i(g_um_sc, S);
++        glBindVertexArray(g_vao_merge);
++        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++        glActiveTexture(GL_TEXTURE0);
++    }
++    snap_keep(r, k);
++}
+ /* The pixels in memory up to the GPU. */
+ static void upload(grec_t *r) {
+     gpk_t k;
+@@ -574,20 +648,11 @@ static void upload(grec_t *r) {
+             if (S == 1) {
+                 glBindTexture(GL_TEXTURE_2D, r->color);
+                 glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, k.w, k.h, GL_RGBA, GL_UNSIGNED_BYTE, b);
+-            } else {                                     /* at the game's size, then each pixel S by S */
+-                stage(k.w, k.h);
+-                glBindTexture(GL_TEXTURE_2D, g_stg);
+-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, k.w, k.h, GL_RGBA, GL_UNSIGNED_BYTE, b);
+-                glBindFramebuffer(GL_READ_FRAMEBUFFER, g_stg_fbo);
+-                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, r->fbo);
+-                glDisable(GL_SCISSOR_TEST);
+-                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+-                glBlitFramebuffer(0, 0, k.w, k.h, 0, 0, k.w * S, k.h * S, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+-            }
++                T("up %dx%d %d bpp (surface %p)\n", k.w, k.h, k.bpp, (void *)r->s);
++            } else up_bigger(r, &k, b);                  /* at the game's size, then each pixel S by S */
+         }
+         g_st.uploads++, g_st.up_ms += now_ms() - t0;
+         PROF(5, t0);
+-        T("up %dx%d %d bpp (surface %p)\n", k.w, k.h, k.bpp, (void *)r->s);
+     }
+     r->gen = r->s->gen, r->stale = 0;
+ }
+@@ -650,6 +715,7 @@ static void begin_pass(surf_t *t, surf_t *z, int whole) {
+         zr->depth_new = 0;
+     }
+     r->epoch++;
++    r->snap_ok = 0;                                      /* colour changes from here */
+     g_ts = t, g_zs = z;
+     add_dirty(r);
+ }
+@@ -863,6 +929,7 @@ static void finish_download(grec_t *r) {
+         if (p) from_rgba(&k, p, r->s->px);
+         glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++        if (p && S > 1 && r->pending_epoch == r->epoch) snap_keep(r, &k);
+     }
+     if (r->pending_epoch == r->epoch) r->dirty = 0, forget_dirty(r);
+     T("down %dx%d (surface %p)\n", r->s->w, r->s->h, (void *)r->s);
+@@ -1179,7 +1246,11 @@ static int m_blit(surf_t *d, int dl, int dt, int dr, int db, surf_t *s, int sl,
+                   int keyed, uint32_t klo, uint32_t khi) {
+     grec_t *rd = (grec_t *)d->gpu, *rs = (grec_t *)s->gpu;
+     gpk_t kd, ks;
+-    if (s == d || !((rd && rd->dirty) || (rs && rs->dirty))) return 0;
++    /* A source drawn bigger that memory has (lately) agreed with: its detail is
++     * on the GPU only. A game that locks its picture before blitting it out
++     * (Resident Evil 2) would otherwise blit it from memory, at its own size. */
++    int finer = S > 1 && rs && rs->color && rs->snap_ok;
++    if (s == d || !((rd && rd->dirty) || (rs && rs->dirty) || finer)) return 0;
+     if (!fmt_of(d, &kd) || !fmt_of(s, &ks) || d->bpp != s->bpp) return 0;
+     if (dr - dl <= 0 || db - dt <= 0 || sr - sl <= 0 || sb - st <= 0) return 1;
+     if (!enter()) return 0;
+@@ -1305,7 +1376,7 @@ static int x_blit(surf_t *d, int dl, int dt, int dr, int db, surf_t *s, int sl,
+     pthread_mutex_lock(&g_lock);
+     settle();
+     grec_t *rd = (grec_t *)d->gpu, *rs = (grec_t *)s->gpu;
+-    if (s != d && ((rd && rd->dirty) || (rs && rs->dirty))) run(j_blit, &a);
++    if (s != d && ((rd && rd->dirty) || (rs && rs->dirty) || (S > 1 && rs && rs->color && rs->snap_ok))) run(j_blit, &a);   /* as m_blit */
+     pthread_mutex_unlock(&g_lock);
+     return a.ret;
+ }
+@@ -1343,6 +1414,25 @@ void hle_d3d_gles_finish(void) {
+ 
+ static const d3d_gpu_t g_gles = { "gles", x_triangle, x_line, x_clear, x_end_scene, x_sync };
+ 
++/* Drawn bigger: over all of a colour, the game-sized picture's pixels where
++ * the mask says they changed, each S by S (the rest kept). */
++static const char k_vs_merge[] =
++    "#version 300 es\n"
++    "void main() {\n"
++    "    vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));\n"
++    "    gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n"
++    "}\n";
++static const char k_fs_merge[] =
++    "#version 300 es\n"
++    "precision highp float;\n"
++    "uniform sampler2D u_new, u_mask;\n"
++    "uniform int u_sc;\n"
++    "out vec4 o_c;\n"
++    "void main() {\n"
++    "    ivec2 p = ivec2(gl_FragCoord.xy) / u_sc;\n"
++    "    if (texelFetch(u_mask, p, 0).r < 0.5) discard;\n"
++    "    o_c = texelFetch(u_new, p, 0);\n"
++    "}\n";
+ /* The picture over u_rect of the screen (left, top, right, bottom, in clip
+  * space): row 0 of the texture is the surface's top row. */
+ static const char k_vs_show[] =
+@@ -1436,6 +1526,13 @@ static void j_enable(void *v) {
+     g_ub_sc = glGetUniformLocation(g_prog_blit, "u_sc");
+     glUseProgram(g_prog_blit);
+     glUniform1i(glGetUniformLocation(g_prog_blit, "u_src"), 0);
++    if (S > 1 && (g_prog_merge = program(k_vs_merge, k_fs_merge)) != 0) {   /* without it, uploads are whole */
++        g_um_sc = glGetUniformLocation(g_prog_merge, "u_sc");
++        glUseProgram(g_prog_merge);
++        glUniform1i(glGetUniformLocation(g_prog_merge, "u_new"), 0);
++        glUniform1i(glGetUniformLocation(g_prog_merge, "u_mask"), 1);
++        glGenVertexArrays(1, &g_vao_merge);
++    }
+     g_prog_show = program(k_vs_show, k_fs_show);         /* without it, hle_d3d_gles_present says 0 */
+     if (g_prog_show) {
+         g_us_rect = glGetUniformLocation(g_prog_show, "u_rect");

@@ -266,6 +266,8 @@ static void picture_off(movie *m) {
     pthread_mutex_unlock(&g_pic_lock);
     if (was && g_primary) hle_dd_mark(g_primary);
 }
+/* 1 while a movie's picture is laid over the primary: the presenter shows it from memory (re2_gles.c). */
+int re2_movie_showing(void) { return g_pic_on; }
 /* The presenter's frame: the primary, and over it the picture. Where: the video window the
  * game set, in its 640x480 window, which shows the game's 320x240 picture scaled up (GOG's
  * ddraw.dll): so half that rectangle, in the 320x240 picture in the middle of the primary.
@@ -273,6 +275,7 @@ static void picture_off(movie *m) {
 static const uint8_t *frame_hook(surf_t *primary) {
     g_primary = primary;
     if (!g_pic_on || primary->bpp != 16) return NULL;
+    if (hle_dd_sync_hook) hle_dd_sync_hook(primary);     /* a GPU renderer's newer picture of it: into memory first */
     pthread_mutex_lock(&g_pic_lock);
     const uint8_t *out = NULL;
     size_t size = (size_t)primary->pitch * (size_t)primary->h;

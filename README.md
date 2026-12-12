@@ -39,8 +39,15 @@ each on the Thor.
 - The movies, with their pictures (Intel Indeo 5).
 - Saving at a typewriter and loading, with the save lists' text.
 - Picture options under OPTIONS on the start screen: PICTURE (stretch, 4:3, zoom) and
-  SCALING (sharp, smooth, crt). The game draws at 320x240, so that is all the detail there is
-  to scale.
+  SCALING (sharp, smooth, crt). The backgrounds are 320x240 pictures, so that is all the
+  detail there is to scale in them.
+- Direct3D on the GPU (OpenGL ES 3.0; pcrecomp patches 0015 to 0018, from re3-recomp's PR 1)
+  rather than the software rasteriser: frames go from the GPU to the screen, the 320x240 part
+  of GOG's 640x480 screen shown as before; while a movie plays they are shown from memory.
+  `RE2_GPU=0` in `re2.env` keeps the software rasteriser.
+- RESOLUTION in OPTIONS: the models and effects drawn on the GPU at 2, 3 or 4 times 320x240
+  (ORIGINAL, the default, is the game's own size). Backgrounds stay as they were made.
+  `RE2_RESOLUTION` in `re2.env` overrides it.
 - A tracker on the Thor's bottom screen, in the same design as RE3's (see below). TRACKER in
   OPTIONS: MAP (the default) opens it on the map, STATUS on a page laid out as the game's
   status screen, OFF leaves the bottom screen black.
