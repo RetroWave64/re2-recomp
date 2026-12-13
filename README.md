@@ -28,6 +28,22 @@ device (made for the AYN Thor), then choose your GOG game folder as described in
 files and recompiles your own LeonU.exe and ClaireU.exe on the device, once: a few minutes
 each on the Thor.
 
+## What's new since 0.1.0
+
+- **Direct3D on the GPU** (OpenGL ES 3.0, the renderer from re3-recomp's PR 1 by Mistermat2):
+  the models and effects are drawn by the GPU instead of the CPU. On the Thor the game uses
+  about 30% of the CPU instead of 47%, with the same picture.
+- **OPTIONS > RESOLUTION**: models and effects drawn at 2×, 3× or 4× the game's 320×240, for
+  smooth edges and finer detail (Claire's emblem and hands, for example) at the same frame
+  rate. ORIGINAL is the default; the backgrounds stay as they were made.
+- **OPTIONS > CONTROLS**: MODERN moves Leon or Claire the way the left stick points on
+  screen, with no turning first; CLASSIC (the default) keeps the tank controls. The d-pad is
+  always classic, with the quick turn.
+- **Tactical reload**: press B while aiming to top up the weapon in hand from your ammo,
+  without emptying it first.
+- Faster setup: Leon's and Claire's games are built side by side, and the app keeps their
+  compiled code, so an update that only changes the app's own part rebuilds in seconds.
+
 ## What it is
 
 - `LeonU.exe` and `ClaireU.exe` (Leon's and Claire's discs) each recompiled to native ARM64 code,
@@ -41,7 +57,7 @@ each on the Thor.
 - Picture options under OPTIONS on the start screen: PICTURE (stretch, 4:3, zoom) and
   SCALING (sharp, smooth, crt). The backgrounds are 320x240 pictures, so that is all the
   detail there is to scale in them.
-- Direct3D on the GPU (OpenGL ES 3.0; pcrecomp patches 0015 to 0018, from re3-recomp's PR 1)
+- Direct3D on the GPU (OpenGL ES 3.0; pcrecomp patches 0015 to 0019, from re3-recomp's PR 1)
   rather than the software rasteriser: frames go from the GPU to the screen, the 320x240 part
   of GOG's 640x480 screen shown as before; while a movie plays they are shown from memory.
   `RE2_GPU=0` in `re2.env` keeps the software rasteriser.
@@ -127,6 +143,10 @@ them), laid out as on the PlayStation:
 Quick turn, as in RE3: back and dash together (down, then B or X) turn you round. RE2 has no
 such move; the pad adds it. QUICK TURN OFF in OPTIONS turns it off (so does
 `RE2_QUICKTURN=0` in `re2.env`).
+
+CONTROLS MODERN in OPTIONS: the left stick moves you the way it points on screen, at once,
+while you are free to move (the d-pad stays tank controls). Tactical reload: B while aiming
+tops up the weapon in hand from its ammo.
 
 `RE2_PADMAP` in `re2.env` changes it (see the top of `runtime/host/re2_pad.c`).
 
