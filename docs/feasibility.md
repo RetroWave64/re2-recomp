@@ -293,3 +293,20 @@ files with `adb exec-out`, not `adb shell`, which turns `\n` into `\r\n`).
 - `patches/pcrecomp-0014` is RE3's fire-and-explosion fix (see re3-recomp's notes): flat,
   depthless texture layers draw in integers, 3-5 times faster. RE2's scenes use depth and draw
   in about 1 ms, so it changes little here; the load screen and Leon's Dark Room drew correctly.
+
+## 2026-12-10: modern controls and the tactical reload (as RE3 has them)
+
+- CONTROLS MODERN in OPTIONS (pref `controls`, `RE2_CONTROLS`): the left stick moves the player
+  the way it points on screen, as in re3-recomp (see its notes for the design). While the player is
+  free (`re2_hud_player_free`: routine 1 0-3, play mode, no status screen) and the d-pad is not held,
+  `re2_pad.c` sets the facing (px + 0x3E) to the stick's direction and presses only Up. The camera
+  comes from the room's camera list as in RE3: the room data pointer is stage - 0x64F8 in both exes
+  (0x992C9C ClaireU.exe, 0x992C1C LeonU.exe; read with the camera number, stage + 4, at 0x43841D),
+  `[+0x24]` the RID, 0x20 bytes a camera, eye at +4 and target at +0x10. The angle is RE3's,
+  -atan2(dz, dx) in 4096ths (the same ratan-and-negate code at 0x4AD560). The d-pad stays tank
+  controls and quick turns as before.
+- Tactical reload: B pressed while aiming (routine 1 5) tops the weapon in hand up from its ammo
+  (`re2_hud_tactical_reload`): the mix ops 5 and 6 with the weapon taking the rounds, up to what
+  the weapon holds, emptied stacks cleared and the slots closed up. Unlimited weapons (0xFF) and
+  the grenade launcher's round swap (ops 7 and 8) are left alone. B (dash) is held back while
+  aiming.

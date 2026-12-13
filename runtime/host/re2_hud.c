@@ -489,6 +489,67 @@ static int combine_now(int src, int dst) {
     return ACT_DONE;
 }
 
+/* ---- for re2_pad.c: CONTROLS MODERN and the tactical reload ----
+ * The camera on screen, as RE3 keeps it: the room's camera list (its RID, [[stage - 0x64F8]
+ * + 0x24]: 0x999194 - 0x64F8 = 0x992C9C in ClaireU.exe, 0x992C1C in LeonU.exe, read by 0x438427),
+ * 0x20 bytes a camera (eye x y z s32 at +4, target at +0x10), by the camera number (stage + 4).
+ * Gives the room (stage, room) and camera number, and when it can, the eye-to-target line on
+ * the floor (not normalised). */
+int re2_hud_camera(int *room, int *cam, double *dx, double *dz) {
+    if (!g_re2_booted) return 0;
+    *room = MEM16(A_STAGE) << 8 | (MEM16(A_ROOM) & 0xFF);
+    *cam = (int16_t)MEM16(g_a->stage + 4);
+    uint32_t rdt = MEM32(g_a->stage - 0x64F8u);
+    uint32_t rid = rdt ? MEM32(rdt + 0x24u) : 0;
+    if (!rid || *cam < 0 || *cam > 63) return 0;
+    uint32_t c = rid + 0x20u * (uint32_t)*cam;
+    *dx = (double)(int32_t)MEM32(c + 0x10u) - (double)(int32_t)MEM32(c + 0x04u);
+    *dz = (double)(int32_t)MEM32(c + 0x18u) - (double)(int32_t)MEM32(c + 0x0Cu);
+    return 1;
+}
+
+/* The player aims (routine 1 5) with no status screen, map, door or event over play. */
+int re2_hud_aiming(void) {
+    return g_re2_booted && !menu_open() && MEM8(A_PLAYER + 4) == 1 && MEM8(A_PLAYER + 5) == 5;
+}
+
+/* The game's own reload, started early (addresses in ClaireU.exe). While aiming, firing an empty
+ * gun in aim step 1 or 2 (0x4D8158, 0x4D855F) asks 0x5092F0 whether its ammo is in a slot and,
+ * if so, goes to step 4 (the word +6 = 4): the reload animation, during which 0x509330 loads
+ * the gun. That load expects an empty gun: it takes a full load (the gun's stack max) off the
+ * first slot of its ammo (the first item in the gun's mix list, found by 0x508EB0), or the
+ * whole stack if it has less, and adds it to what the gun holds. So the rounds still in the gun
+ * go back onto that stack first, then step 4 begins: the game loads it as from empty, which
+ * comes to the same rounds as topping it up. Not when that would overfill the stack, not for an
+ * unlimited gun (0xFF) or one with no ammo (the rocket launcher, the gatling gun).
+ * Returns 1 when the reload has started, 0 when there is none to do, -1 when not now (raising
+ * the gun or firing). */
+int re2_hud_tactical_reload(void) {
+    if (!re2_hud_aiming()) return 0;
+    uint8_t step = MEM8(A_PLAYER + 6);
+    if (step != 1 && step != 2) return step == 0 || step == 3 ? -1 : 0;
+    int n = slot_count(), eq = MEM8(g_a->eslot);
+    if (eq >= n) return 0;
+    if (MEM8(slot_at(eq) + 2) == 2) eq--;
+    uint8_t gun = MEM8(slot_at(eq)), had = MEM8(slot_at(eq) + 1);
+    if (!gun || gun > 0x13 || gun == 0x11 || gun != MEM8(A_EQUIP) || had == 0xFF) return 0;
+    if (had >= stack_max(gun)) return 0;
+    uint32_t rec = A_ITEMREC + 8u * gun, list = MEM32(rec + 4);
+    if (!list || !MEM8(rec + 3)) return 0;
+    uint8_t ammo = MEM8(list);
+    int j = -1;
+    for (int k = 0; k < n && j < 0; k++) if (MEM8(slot_at(k)) == ammo) j = k;
+    if (j < 0) return 0;
+    unsigned stack = MEM8(slot_at(j) + 1);
+    if (stack + had > stack_max(ammo)) return 0;
+    set_count(j, (uint8_t)(stack + had));
+    set_count(eq, 0);
+    MEM16(A_PLAYER + 6) = 4;
+    fprintf(stderr, "[act] tactical reload: %02X holding %u put back on slot %d (%u), the game's reload (aim step 4)\n",
+            gun, had, j, stack + had);
+    return 1;
+}
+
 /* Sort order: weapons, their ammo, healing items, then everything else (keys, files...); by
  * item number inside each group; empty slots last. An item two slots wide keeps to a row of
  * its own (an even slot): the next one-slot item fills the place before it, if any. */
@@ -677,10 +738,39 @@ static int maps_current(const char *path) {
     return p && sscanf(p + 10, "%d", &v) == 1 && v == MAPS_VERSION;
 }
 
+/* For tests: RE2_GIVE_LEON / RE2_GIVE_CLAIRE in re2.env (RE2_GIVE for either), a comma list of
+ * item:count (hex item, decimal count; e.g. 02:5,14:60 is Leon's Hand Gun holding 5 and 60 H. Gun
+ * Bullets), put into empty one-slot places once a run, the first time the player stands under
+ * control. Only one-slot items: a wide one would need both halves. */
+static void give_test_items(void) {
+    static int done;
+    if (done || !free_now() || MEM8(A_PLAYER + 5) != 0) return;
+    done = 1;
+    const char *s = getenv((MEM32(A_PFLAGS) & 1) ? "RE2_GIVE_CLAIRE" : "RE2_GIVE_LEON");
+    if (!s || !*s) s = getenv("RE2_GIVE");
+    if (!s || !*s) return;
+    int n = slot_count(), j = 0;
+    for (const char *p = s; *p && j < n; ) {
+        char *end;
+        unsigned item = (unsigned)strtoul(p, &end, 16), count = 1;
+        if (*end == ':') count = (unsigned)strtoul(end + 1, &end, 10);
+        while (j < n && (MEM8(slot_at(j)) || MEM8(slot_at(j) + 2))) j++;
+        if (item > 0 && item < 0x80 && j < n) {
+            MEM32(slot_at(j)) = 0;
+            MEM8(slot_at(j)) = (uint8_t)item;
+            MEM8(slot_at(j) + 1) = (uint8_t)(count > 255 ? 255 : count);
+            fprintf(stderr, "[act] give slot %d: %02X x%u\n", j, item, count);
+        }
+        p = *end == ',' ? end + 1 : end;
+        if (end == p && *p) break;
+    }
+}
+
 /* Called once a frame on the game thread (re2_pad.c's poll). */
 void re2_hud_poll(void) {
     if (!g_re2_booted) return;
     g_frames++;
+    give_test_items();
     actions_poll();
     /* the maps once, a few seconds in (the title), when no file of the game's is being read */
     if (!g_exported && g_frames > 120) {

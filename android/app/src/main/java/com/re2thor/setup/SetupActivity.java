@@ -346,6 +346,10 @@ public final class SetupActivity extends Activity {
                 new String[] { "ON", "OFF" }, new String[] {
                         "Back and run together turn you round, as in RE3.",
                         "No quick turn: back and run walk you backwards, as in the original game." });
+        TextView controls = setting("CONTROLS", GameActivity.PREF_CONTROLS, GameActivity.CONTROLS,
+                new String[] { "CLASSIC", "MODERN" }, new String[] {
+                        "Tank controls, as in the original game: up walks the way you face, left and right turn.",
+                        "The left stick moves you the way it points on screen. The d-pad stays classic." });
         TextView perf = setting("PERFORMANCE", GameActivity.PREF_PERF, GameActivity.PERFS,
                 new String[] { "OFF", "ON" }, new String[] {
                         "No frame counter over the game.",
@@ -354,7 +358,7 @@ public final class SetupActivity extends Activity {
         TextView done = menu.add("BACK", back, () -> "Back to the games.");
         menu.back = back;
         // The settings on a dark panel, names on the left and values lined up on the right.
-        TextView[] rows = { picture, scaling, resolution, tracker, mini, touch, quick, perf };
+        TextView[] rows = { picture, scaling, resolution, tracker, mini, touch, quick, controls, perf };
         int w = 0;
         for (TextView t : rows) w = Math.max(w, ((OptionRow) t).need(48 * dp));
         LinearLayout panel = new LinearLayout(this);
@@ -636,21 +640,60 @@ public final class SetupActivity extends Activity {
         return true;
     }
 
-    /** The public APK has no game code: it makes each game's library from its exe now in the app. */
+    /** The public APK has no game code: it makes each game's library from its exe now in the app.
+     *  Leon's and Claire's games are made side by side: the lifter runs on one core each, and
+     *  their compiles share one pool. The bar shows both together, the words the first game's
+     *  steps until it is done. */
     private void buildGames() throws Exception {
         if (!BuildConfig.ON_DEVICE) return;
+        List<OnDeviceBuild.Game> todo = new ArrayList<>();
         for (OnDeviceBuild.Game g : OnDeviceBuild.Game.values())
-            if (new File(gameDir, g.exe).isFile()) buildGame(g);
+            if (new File(gameDir, g.exe).isFile() && !OnDeviceBuild.ready(this, g)) todo.add(g);
+        if (todo.isEmpty()) return;
+        ui.post(() -> bar.setProgress(0));
+        int n = todo.size();
+        double[] frac = new double[n];
+        boolean[] over = new boolean[n];
+        java.util.concurrent.ExecutorService pool = OnDeviceBuild.compilePool(this);
+        java.util.concurrent.ExecutorService games = java.util.concurrent.Executors.newFixedThreadPool(n);
+        List<java.util.concurrent.Future<?>> running = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            final int k = i;
+            final OnDeviceBuild.Game g = todo.get(i);
+            running.add(games.submit(() -> {
+                buildGame(g, pool, new OnDeviceBuild.Progress() {
+                    @Override public void step(String text) {
+                        boolean mine;
+                        synchronized (frac) { mine = k == 0 || over[0]; }
+                        if (mine) say(text);
+                    }
+                    @Override public void fraction(double f) {
+                        double sum = 0;
+                        synchronized (frac) {
+                            frac[k] = f;
+                            if (f >= 1) over[k] = true;
+                            for (double x : frac) sum += x;
+                        }
+                        progress((long) (sum / n * 1000), 1000);
+                    }
+                });
+                return null;
+            }));
+        }
+        try {
+            for (java.util.concurrent.Future<?> f : running) f.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+        } finally {
+            games.shutdownNow();
+            pool.shutdownNow();
+        }
     }
 
-    private void buildGame(OnDeviceBuild.Game g) throws Exception {
-        if (OnDeviceBuild.ready(this, g)) return;
-        ui.post(() -> bar.setProgress(0));
+    private void buildGame(OnDeviceBuild.Game g, java.util.concurrent.ExecutorService pool,
+                           OnDeviceBuild.Progress p) throws Exception {
         try {
-            OnDeviceBuild.build(this, g, new File(gameDir, g.exe), new OnDeviceBuild.Progress() {
-                @Override public void step(String text) { say(text); }
-                @Override public void fraction(double f) { progress((long) (f * 1000), 1000); }
-            });
+            OnDeviceBuild.build(this, g, new File(gameDir, g.exe), pool, p);
         } catch (Exception e) {
             Log.w(TAG, "on-device build failed", e);
             throw new SetupException("Making " + g.shown + " failed: " + e.getMessage()

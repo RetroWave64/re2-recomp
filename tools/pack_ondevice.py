@@ -11,6 +11,10 @@ stubs, and this project's runtime compiled ahead (it holds none of the game). Wr
                                      Android installs them where apps may run programs
   build/ondevice/assets/toolchain.zip      everything else, unpacked by the app once
   build/ondevice/assets/toolchain.version  its hash: a new one is unpacked again
+  build/ondevice/assets/game.version       the hash of what the games' objects are made from: all
+                                           of it but the runtime (re2/rt), with the programs; the
+                                           app keeps its objects while this stays the same, so a
+                                           new runtime alone only links again
 
 The runtime objects include FFmpeg's Indeo 5 decoder for the movies (LGPL-2.1: built from
 FFmpeg's own source, see tools/build_android.sh) and stb_truetype (public domain), when
@@ -143,6 +147,9 @@ def main():
     seed_text = {g: '\n'.join(seeds(g.upper() + '_SEEDS')) + '\n' for g in ('leon', 'claire')}
 
     h = hashlib.sha256()
+    g = hashlib.sha256()                           # game.version: the same but the runtime
+    for name in sorted(PROGRAMS):
+        g.update(name.encode() + b'\0' + hashlib.sha256(open(os.path.join(jni, name), 'rb').read()).digest())
     zpath = os.path.join(assets, 'toolchain.zip')
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for arc, path in sorted(files):
@@ -150,14 +157,19 @@ def main():
                 continue                           # headers only
             data = open(path, 'rb').read()
             h.update(arc.encode() + b'\0' + hashlib.sha256(data).digest())
+            if not arc.startswith('re2/rt/'):
+                g.update(arc.encode() + b'\0' + hashlib.sha256(data).digest())
             z.writestr(arc, data)
-        for g, text in seed_text.items():
-            z.writestr(f're2/{g}_seeds.txt', text)
+        for who, text in seed_text.items():
+            z.writestr(f're2/{who}_seeds.txt', text)
             h.update(text.encode())
+            g.update(text.encode())
     with open(os.path.join(assets, 'toolchain.version'), 'w') as f:
         f.write(h.hexdigest()[:16] + '\n')
+    with open(os.path.join(assets, 'game.version'), 'w') as f:
+        f.write(g.hexdigest()[:16] + '\n')
     print(f'{len(files)} files ({len(rt)} runtime objects), toolchain.zip {os.path.getsize(zpath) / 1e6:.0f} MB, '
-          f'version {h.hexdigest()[:16]}')
+          f'version {h.hexdigest()[:16]}, game objects {g.hexdigest()[:16]}')
 
 
 if __name__ == '__main__':

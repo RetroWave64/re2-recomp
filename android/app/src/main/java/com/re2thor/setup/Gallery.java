@@ -6,6 +6,8 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Pictures for the start screen from the game's own art gallery: the Gallery folder of the user's
@@ -34,7 +36,8 @@ final class Gallery {
     /**
      * A character's render from the front, its white paper made transparent: the near-white
      * reached from the edges goes, and the pixels along the outline lose the white mixed into
-     * them, so they sit cleanly on a dark screen. White inside the figure stays.
+     * them, so they sit cleanly on a dark screen. Paper shut in by the figure goes too (see
+     * enclosedPaper); the figure's own white stays.
      */
     static Bitmap figure(File gameDir, String name) {
         Tim t = read(gameDir, name);
@@ -56,6 +59,7 @@ final class Gallery {
             if (y > 0) todo.add(i - w);
             if (y < h - 1) todo.add(i + w);
         }
+        enclosedPaper(px, paper, w, h);
         int bx0 = w, by0 = h, bx1 = -1, by1 = -1;
         int[] out = new int[w * h];
         for (int y = 0; y < h; y++) {
@@ -73,6 +77,42 @@ final class Gallery {
         if (bx1 < 0) return null;
         Bitmap all = Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888);
         return Bitmap.createBitmap(all, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
+    }
+
+    /**
+     * Paper the edges can't reach: the gaps between an arm and the body (Claire's, beside her
+     * waist). A shut-in patch of near-white is paper when it is big, plain grey-white and
+     * nearly all pure white; the white on a figure (Leon's R.P.D. letters and sleeves, a
+     * highlight on a face) is small, tinted or shaded.
+     */
+    private static void enclosedPaper(int[] px, boolean[] paper, int w, int h) {
+        boolean[] seen = new boolean[w * h];
+        ArrayDeque<Integer> todo = new ArrayDeque<>();
+        List<Integer> patch = new ArrayList<>();
+        for (int s = 0; s < w * h; s++) {
+            if (seen[s] || paper[s] || !nearWhite(px[s])) continue;
+            patch.clear();
+            seen[s] = true;
+            todo.add(s);
+            int pure = 0;
+            boolean grey = true;
+            while (!todo.isEmpty()) {
+                int i = todo.poll();
+                patch.add(i);
+                int c = px[i], low = Math.min(c >> 16 & 255, Math.min(c >> 8 & 255, c & 255));
+                if (low >= 247) pure++;
+                if (low < 238) grey = false;
+                int x = i % w, y = i / w;
+                int[] next = { x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1 };
+                for (int j : next) {
+                    if (j < 0 || seen[j] || paper[j] || !nearWhite(px[j])) continue;
+                    seen[j] = true;
+                    todo.add(j);
+                }
+            }
+            if (grey && patch.size() >= 200 && pure * 100 >= patch.size() * 85)
+                for (int i : patch) paper[i] = true;
+        }
     }
 
     private static boolean nearWhite(int c) {

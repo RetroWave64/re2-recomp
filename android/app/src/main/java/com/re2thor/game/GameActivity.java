@@ -202,8 +202,14 @@ public class GameActivity extends SDLActivity {
     public static final String PREF_QUICKTURN = "quickturn";
     public static final String[] QUICKTURNS = { "on", "off" };
 
+    /** CONTROLS: CLASSIC (tank) or MODERN, where the left stick moves the player the way it
+     *  points on screen (re2_pad.c). Classic by default. */
+    public static final String PREF_CONTROLS = "controls";
+    public static final String[] CONTROLS = { "classic", "modern" };
+
     /** The exe the host runs (re2_main.c), then the picture settings as RE2_ASPECT, RE2_SCALE and
-     *  RE2_RESOLUTION and QUICK TURN as RE2_QUICKTURN (re2.env still has the last word). */
+     *  RE2_RESOLUTION, QUICK TURN as RE2_QUICKTURN and CONTROLS as RE2_CONTROLS (re2.env still
+     *  has the last word). */
     @Override
     protected String[] getArguments() {
         android.content.SharedPreferences p = getSharedPreferences(GameFiles.prefs(PREFS), MODE_PRIVATE);
@@ -211,7 +217,8 @@ public class GameActivity extends SDLActivity {
                 "RE2_ASPECT=" + p.getString(PREF_ASPECT, ASPECTS[0]),
                 "RE2_SCALE=" + p.getString(PREF_SCALE, SCALES[0]),
                 "RE2_RESOLUTION=" + p.getString(PREF_RESOLUTION, RESOLUTIONS[0]),
-                "RE2_QUICKTURN=" + ("off".equals(p.getString(PREF_QUICKTURN, QUICKTURNS[0])) ? "0" : "1") };
+                "RE2_QUICKTURN=" + ("off".equals(p.getString(PREF_QUICKTURN, QUICKTURNS[0])) ? "0" : "1"),
+                "RE2_CONTROLS=" + p.getString(PREF_CONTROLS, CONTROLS[0]) };
     }
 
     @Override
