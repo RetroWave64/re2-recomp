@@ -28,7 +28,7 @@ device (made for the AYN Thor), then choose your GOG game folder as described in
 files and recompiles your own LeonU.exe and ClaireU.exe on the device, once: a few minutes
 each on the Thor.
 
-## What's new since 0.1.0
+## New in 0.2.0
 
 - **Direct3D on the GPU** (OpenGL ES 3.0, the renderer from re3-recomp's PR 1 by Mistermat2):
   the models and effects are drawn by the GPU instead of the CPU. On the Thor the game uses
