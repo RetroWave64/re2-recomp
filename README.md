@@ -28,6 +28,12 @@ device (made for the AYN Thor), then choose your GOG game folder as described in
 files and recompiles your own LeonU.exe and ClaireU.exe on the device, once: a few minutes
 each on the Thor.
 
+## New in 0.2.1
+
+- **Room names**: the tracker names every room (the room plate, the mini-map and the status
+  page) instead of showing its number ("Room 10F"). RE2 names only its save rooms; these are
+  the names fans use, most of them from evilresource.com's maps.
+
 ## New in 0.2.0
 
 - **Direct3D on the GPU** (OpenGL ES 3.0, the renderer from re3-recomp's PR 1 by Mistermat2):
