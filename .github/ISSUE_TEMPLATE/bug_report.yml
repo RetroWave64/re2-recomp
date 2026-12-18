@@ -1,0 +1,56 @@
+name: Bug report
+description: Something goes wrong in setup, the game or the tracker
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't attach anything from the game itself (the exes,
+        the Common, Pl0 or Pl1 files, saves, dumps): screenshots and logs are fine.
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: AYN Thor, Android 13
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app
+      options:
+        - RE2 (builds on device), from the releases
+        - One I built myself
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Release or commit
+      placeholder: v0.2.1
+  - type: dropdown
+    id: game
+    attributes:
+      label: Which game
+      options:
+        - Leon's game
+        - Claire's game
+        - Setup (before either starts)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, where in the game (area, cutscene, menu), what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        `Android/data/com.re2thor.game.ondevice/files/re2.log` (`claire.log` for Claire's game;
+        `leonbuild.log` or `clairebuild.log` for setup). Use `com.re2thor.game` if you built it
+        yourself. Paste the end of it, or attach the file.
+      render: text
