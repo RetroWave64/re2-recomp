@@ -245,9 +245,8 @@ final class GameMap {
         }
     }
 
-    /** Room names by room id ("10F"), when the tracker folder has a names.json: the game itself
-     *  names only its save rooms, so these are made on the PC (tools/room_names.py) and kept out
-     *  of the repository, like RE3's. */
+    /** Room names by room id ("10F") from a names.json in the tracker folder, over RoomNames'
+     *  own: the game itself names only its save rooms. */
     private final java.util.Map<String, String> names = new java.util.HashMap<>();
 
     private void readNames(File f) {
@@ -267,7 +266,8 @@ final class GameMap {
 
     /** The room's name, or null when there is none. */
     String roomName(String id) {
-        return names.get(id);
+        String n = names.get(id);
+        return n != null ? n : RoomNames.get(id);
     }
 
     /** The floor's pictures, read the first time they're wanted; false if they can't be. */

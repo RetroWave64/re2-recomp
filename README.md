@@ -110,11 +110,11 @@ swap their places; the sort button orders the slots. The game does each between 
 the way its status screen would, and refuses while you aim, a menu is open or an event runs
 ("Not now"). The few combinations it does not handle answer "Use menu".
 
-The item grid shows the slots you have: 8, and 10 once you use the side pack. The room is
-shown by its number ("Room 10F"): RE2 names only its save rooms. `tools/room_names.py` makes
-names for the rest on your PC from the room outlines on evilresource.com's RE2 maps (fetched
-by you; see the top of the script), and the tracker shows them once its `names.json` is in
-`tracker/`. That file stays on your own devices and out of this repository.
+The item grid shows the slots you have: 8, and 10 once you use the side pack. Every room is
+shown by its name. RE2 names only its save rooms, so the names are the ones fans use, most of
+them from [evilresource.com](https://www.evilresource.com/resident-evil-2/maps)'s maps, matched
+to the game's rooms with `tools/room_names.py` (in the app as `RoomNames`). A `names.json` in
+`tracker/` overrides them.
 
 The tracker keeps nothing of its own: the game keeps the rooms you have seen and the maps you
 have found in the save, so a load shows that save's map. The first time the game runs it

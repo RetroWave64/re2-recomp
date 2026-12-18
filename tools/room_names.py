@@ -4,8 +4,8 @@ RE2 names only its save rooms (for the save list), so the tracker's room names c
 map site's named areas: evilresource.com's RE2 map pages carry, for every floor picture, an
 image map of the rooms with their names. Those are read in a browser into areas.json (see
 AREAS below) and matched here, room by room, to the game's own floor maps (the tracker's
-maps.json, as re2_hud.c writes it on the Thor). Nothing from the site goes into the repository;
-the result, names.json, is pushed to the Thor's tracker folder, where GameMap reads it.
+maps.json, as re2_hud.c writes it on the Thor). The result, names.json, became the app's
+RoomNames.java; a names.json in the Thor's tracker folder still overrides it.
 
   python tools/room_names.py build/names            # areas.json + tracker/maps.json in there
   adb push build/names/names.json /sdcard/Android/data/com.re2thor.game/files/tracker/
